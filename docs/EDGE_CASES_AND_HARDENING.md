@@ -154,4 +154,25 @@ This document catalogs real-world Linux hardware, protocol, compositor, security
 - **Trap**: DDC/CI I2C monitor writes take `30–80 ms` synchronously, blocking `140 Hz` `evdev` reads and watchdog timers if run on the main thread; meanwhile installing persistent daemons `setuid` root creates local security risk.
 - **Solution**: Route slow targets (`libddcutil`, fallback focus queries) through a dedicated **async worker thread (`eventfd` wakeup, coalesce-latest-value semantics)** keeping hot-loop p99 latency `< 0.5 ms`, and never install `precislided` with `setuid` root or elevated capabilities (`udev` `uaccess` + `0600` socket permissions only).
 
+---
+
+## 6. Self-Collision, Peer-Daemon Collision & Crash-Proof Reliability
+
+### 6.1 Zero Self-Collisions (Single-Instance & Intra-Session Locks)
+- **Dual-Instance Guard**: Launching a second `precislided` on the same user/socket must never run two daemons concurrently (which would double volume/brightness deltas and overwrite the runtime socket). Acquire an exclusive non-blocking `flock(LOCK_EX | LOCK_NB)` on `$XDG_RUNTIME_DIR/precislide.lock` (or `/tmp/precislide-<uid>.lock`) before binding `.sock`; exit immediately with a clear diagnostic if already locked.
+- **Active Gesture Mutex & Multi-Touchpad Exclusion**: Only **one** gesture rule and **one** active touchpad (`active_dev_idx`) may own an active session at a time. Touching a secondary trackpad while a primary slider/hold is active is ignored until lift + `rearm_after_zero = true`.
+- **Same-Touchpad Lift/Finger-Drop Lockout**: After any `swipe`, `pinch`, `rotate`, `hold`, or `slider` completes, block lower-finger rule matching until all fingers leave the pad (`0` active slots), preventing `4 -> 3 -> 0` lift chatter from firing a phantom `3F` gesture.
+
+### 6.2 Zero Collisions with Other Daemons & Compositors
+- **Automated Peer Conflict Detection (`--doctor` & Startup Notice)**: Probe running gesture daemons/plugins (`InputActions` / `kwin_gestures`, `libinput-gestures`, `fusuma`, `touchegg`, `gebaar`) and native compositor handlers (`GNOME Shell`, `KWin`) at startup/`--doctor`.
+- **Safe Hybrid Default**: When `InputActions` (`kwin_gestures`) is active on KDE Plasma, `profile = "auto"` / `mode = "auto"` stays in non-competing `hybrid` (`ipc_only` for KWin-owned gestures) instead of firing duplicate actions passively.
+- **No-Orphan Cleanup**: Close `/dev/uinput`, release all held keys, release `flock`, and `unlink` sockets cleanly on `SIGINT`, `SIGTERM`, and fatal exits.
+
+### 6.3 Zero-Crash Defensive Reliability & Peak Performance
+- **Zero `SIGPIPE` Crashes**: Set `sigaction(SIGPIPE, SIG_IGN)` at process startup so a closed FIFO target (`pipe:/...`), disconnected socket peer, or restarted PipeWire/D-Bus daemon can never terminate `precislided`.
+- **Bounds & Numeric Hygiene**: No `assert()` in runtime `src/` paths (return errors and recover cleanly). Reject `NaN`/`Inf`, clamp divisions (`span > 0`, `dt >= dt_min`), bounds-check `cur_slot` (`[0 .. PS_MAX_SLOTS - 1]`), and sanitize all config/IPC strings.
+- **Exponential Reconnect Backoff**: On D-Bus or PipeWire/ALSA disconnect, retry with capped exponential backoff (`50 ms -> 2000 ms`) so failed audio/OSD services never spin CPU at 100%.
+- **Idle-Zero Performance (`< 5 MB` RSS, `0.0%` Idle CPU)**: Block infinitely on `poll(..., -1)` when idle (`0` periodic wakeups), zero `malloc()`/`free()` inside `SYN_REPORT` and `120 Hz` `timerfd` hot paths, and verify **p99 `< 0.50 ms`** under `100,000`-frame `--bench` stress runs.
+
+
 

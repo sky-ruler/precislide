@@ -38,8 +38,10 @@ Any PR or patch that violates these invariants should be rejected:
 9. **Non-Blocking Context & Zero-Delay Tap Rule (v0.3+)**:
    - Window focus / title matching (`when.app`, `when.title`) MUST read an asynchronously updated cache and never invoke synchronous subprocesses or blocking IPC on touchdown; single `tap` rules MUST fire immediately on lift unless a matching `double_tap` / `triple_tap` rule is configured for that `(fingers, zone, modifiers)` tuple.
 10. **Hot-Loop Latency Budget & Transactional Reload (v0.3+)**:
-   - Never run slow blocking I/O (`libddcutil` I2C, synchronous D-Bus >50 ms) on the `evdev` `poll()` thread; offload via coalesce-latest async worker (`eventfd`) maintaining `< 0.5 ms` p99 frame latency.
+   - Never run slow blocking I/O (`libddcutil` I2C, synchronous D-Bus >50 ms) on the `evdev` `poll()` thread; offload via coalesce-latest async worker (`eventfd`) maintaining `< 0.5 ms` p99 frame latency and `0.0%` idle CPU (`poll(..., -1)` when idle).
    - Config parsing uses embedded `tomlc99` (no brittle nested hand-parsers), and `SIGHUP` / `reload` MUST validate the new config completely before modifying active backends or held keys.
+11. **Zero-Collision & Crash-Proof Runtime Invariants (v0.3+)**:
+   - Enforce single-instance `flock()` on `<runtime>/precislide.lock`, lock `active_dev_idx` + `rearm_after_zero` to prevent self-collisions, ignore `SIGPIPE` (`SIG_IGN`), reject `NaN`/`Inf`/zero-divisors cleanly without runtime `assert()`, and use capped exponential backoff (`50 ms -> 2000 ms`) on disconnected audio/D-Bus services.
 
 ## 3. Coding Standards (C11)
 

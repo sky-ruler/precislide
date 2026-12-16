@@ -63,19 +63,24 @@ Replay deterministic kernel event traces through `src/gesture/` & `src/input/` (
    - **Config Fuzzing**: Corpus + malformed TOML inputs passed into `tomlc99` loader -> clean error return + transactional preservation of active config on failed `reload`.
    - **Suspend / Lockscreen Guard**: Simulate `PrepareForSleep(true)` & `LockedHint=true` -> held keys release immediately and gestures remain suppressed until unlock/wake.
    - **Slow / Hung Backend Isolation**: Mock slow `ddcutil` (`60 ms` delay per write) in async worker queue -> verify `evdev` frame loop never stalls.
+   - **Self-Collision & Lock Rejection**: Launch two `precislided` instances -> second rejects cleanly via `flock()` without corrupting socket or doubling deltas; send interleaved frames from two touchpads -> secondary pad ignored until active pad releases (`rearm_after_zero`).
+   - **Crash & Signal Resilience (`SIGPIPE`, `NaN`, Disconnects)**: Closed FIFO/pipe target (`SIGPIPE` ignored), `NaN`/`Inf` float injection, `0`-span divisors -> zero crashes, zero tight CPU spin (exponential backoff verified).
 
 ---
 
-## Stage 5 — Latency Benchmark & Cross-Distro Containers ("Release Gate")
+## Stage 5 — Latency Benchmark, Soak Stability & Cross-Distro Gate
 
-1. **Hot-Loop Latency Benchmark (`precislided --bench`)**:
-   - Replay `100,000` synthetic `SYN_REPORT` frames in `--bench` mode.
-   - **Pass Gate**: `p99` frame processing latency `< 0.50 ms`, `0` dropped `SYN_REPORT` frames.
+1. **Hot-Loop Latency & Soak Benchmark (`precislided --bench`)**:
+   - Replay `1,000,000` synthetic `SYN_REPORT` frames (`~2h` heavy continuous swiping equivalent) under `--bench` mode.
+   - **Pass Gates**:
+     - `p99` frame processing latency `< 0.50 ms`, `0` dropped `SYN_REPORT` frames
+     - Heap allocations during frame processing loop == `0` (`malloc` hook counter == `0`)
+     - Resident memory steady (`RSS < 8 MB`), `0.0%` CPU wakeups when idle (`poll(..., -1)`)
 2. **Multi-Distro Container Matrix**:
    - Strict `-Werror` compile + full unit & trace-replay suite inside:
      - **Ubuntu LTS** (`gcc`, `clang`, `ASan+UBSan`)
      - **Arch Linux** (`archlinux:latest` + `PKGBUILD` check)
      - **Fedora** (`fedora:latest`)
      - **Alpine Linux** (`alpine:latest` `musl` libc check)
-3. **Human Hardware Smoke Checklist (Pre-Tag Signoff)**:
-   - Verify `precislided --probe` and `precislided --doctor` on at least KDE Plasma (Wayland) and one secondary compositor/DE (GNOME or Hyprland/Sway) before tagging `v0.3.0`.
+3. **Human Hardware Smoke & Peer Coexistence Checklist (Pre-Tag Signoff)**:
+   - Verify `precislided --probe` and `precislided --doctor` report zero active collisions on KDE Plasma Wayland (`InputActions` hybrid mode) and GNOME / Hyprland / Sway before tagging `v0.3.0`.

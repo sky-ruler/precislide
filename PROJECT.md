@@ -22,6 +22,8 @@ Existing Linux touchpad gesture tools (`InputActions`, `libinput-gestures`, `fus
 5. **Coexistence First, Standalone Capable**:
    - **Trigger-Assisted Mode**: Let the user's preferred gesture engine (`InputActions`, `libinput-gestures`, `fusuma`, `touchegg`, Hyprland/Sway) own 3-finger navigation, pinches, and taps while `precislide` handles only the continuous slider lifecycle (`start`/`stop`).
    - **Standalone Mode (Planned)**: Built-in passive `evdev` multi-finger directional classifier so bare window managers and minimal installs work without external gesture daemons.
+6. **Zero-Collision, Crash-Proof Reliability & Peak Efficiency**:
+   - Single-instance `flock()`, active-device/gesture mutual exclusion (`rearm_after_zero`), peer-daemon conflict detection (`--doctor`), `SIGPIPE` immunity, bounded exponential reconnects, `0.0%` idle CPU (`poll(..., -1)`), zero-malloc hot loops, and `< 0.50 ms` p99 frame latency.
 
 ## 4. Scope Boundaries
 

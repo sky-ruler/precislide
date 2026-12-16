@@ -56,13 +56,16 @@ To work out-of-the-box on **GNOME, KDE, Hyprland, Sway, Niri, River, COSMIC, XFC
    - **Edge guard**: Ignore initial touchdowns starting within `edge_guard_mm` (`5.0 mm`) unless matching an explicit `edge_swipe` rule.
    - **Disable-while-typing (DWT)**: Optional passive read of `ID_INPUT_KEYBOARD` `evdev` devices (`libudev`) to ignore accidental palm taps within `typing_guard_ms` (`250 ms`) of a non-modifier keypress (disabled during active holds!).
 
-### 2.2 Operation Modes & Collision Safety (`general.mode`)
+### 2.2 Operation Modes & Zero-Collision Policy (`general.mode`)
+- `auto`: Automatically chooses `hybrid` when a known compositor gesture engine (`InputActions` / `kwin_gestures`, `hyprgrass`) is active so `precislide` never collides with compositor-owned gestures; otherwise `standalone`.
 - `standalone`: `precislided` classifies all taps, clicks, swipes, and pinches directly (3F–5F default; `1F`/`2F` require explicit `allow_cursor_passthrough = true` / `allow_two_finger = true` because passive `O_RDONLY` does not suppress cursor motion/2F scroll in the compositor).
-- `hybrid`: `precislided` handles gestures configured in `[[gesture]]` AND keeps accepting `precislide-ctl start/stop` over IPC (ideal for KDE `InputActions` or Hyprland plugins).
+- `hybrid`: `precislided` handles non-conflicting gestures configured in `[[gesture]]` AND keeps accepting `precislide-ctl start/stop` over IPC (ideal for KDE `InputActions` or Hyprland plugins).
 - `ipc_only`: `v0.2.0` mode—passive listener driven strictly by external gesture tools.
 
-### 2.3 Bounded-Latency & Worker Architecture
-- **Hot Loop (`< 0.5 ms` p99 budget)**: Runs `evdev` MT slots, `1€` filter (`filter_reset` on anchor & reversal boost), `timerfd` coasting, IPC `sfd`, and `/dev/uinput` key synthesis. Never blocks on I2C (`libddcutil`), slow D-Bus calls, or subprocesses.
+### 2.3 Bounded-Latency, Crash-Proof & Single-Instance Guarantees
+- **Single-Instance & Intra-Session Locks**: `flock(LOCK_EX | LOCK_NB)` on `<runtime>/precislide.lock` guarantees zero dual-daemon self-collisions; `active_dev_idx` + `rearm_after_zero` guarantees zero multi-touchpad or staggered-lift self-collisions.
+- **Hot Loop (`< 0.5 ms` p99, `0.0%` idle CPU, `0` allocs)**: Idle `poll(..., -1)` sleeps with zero wakeups; active loop runs zero-malloc `evdev` MT slots, `1€` filter (`filter_reset` on anchor & reversal boost), `timerfd` coasting, IPC `sfd`, and `/dev/uinput` key synthesis. Never blocks on I2C (`libddcutil`), slow D-Bus calls, or subprocesses.
+- **Crash Immunity & Clean Shutdown**: Ignores `SIGPIPE` (`SIG_IGN`), bans runtime `assert()`, validates divisors/`NaN`/`Inf`, uses capped exponential backoff (`50 ms -> 2000 ms`) on disconnected D-Bus/audio services, and always releases held `uinput` keys + `flock` + socket on exit.
 - **Async Coalesce Worker**: Slow outputs (`libddcutil` external monitor brightness, optional focus polling) run on a worker queue woken via `eventfd`, coalescing intermediate updates to the latest target so 30–80 ms I2C latency never queues or drops touchpad frames.
 - **Standard TOML Engine & Transactional Reload**: Uses embedded MIT `tomlc99` (`third_party/`) for full inline-table / `[[gesture]]` / `include` support; `SIGHUP` / `reload` stages and validates before swapping active config.
 
@@ -107,7 +110,7 @@ To work out-of-the-box on **GNOME, KDE, Hyprland, Sway, Niri, River, COSMIC, XFC
 
 ```toml
 [general]
-mode = "standalone"          # standalone | hybrid | ipc_only
+mode = "auto"                # auto | standalone | hybrid | ipc_only
 profile = "auto"             # auto | kde | gnome | hyprland | sway | xfce | generic | custom
 include = ["profiles/*.toml"]
 settle_window_ms = 30
