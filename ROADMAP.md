@@ -43,17 +43,19 @@
 **Goal**: Eliminate external gesture dependencies so `precislide` works out-of-the-box on **GNOME, KDE, Hyprland, Sway, Niri, COSMIC, XFCE, i3, X11, and any distro**, with full customization of every `(type, fingers, direction)` combination. *(Full spec: [docs/V03_UNIVERSAL_SPEC.md](docs/V03_UNIVERSAL_SPEC.md))*
 
 - [ ] **Smoothness v2**:
-  - Adaptive **One-Euro (`1€`) low-pass filter** in mm-space (zero slow tremor, zero fast-flick lag) + Bluetooth burst velocity smoothing
-  - **Native device-resolution accumulator**: dispatch raw `max_brightness` (`0..max_val`) and `PA_VOLUME_NORM` fractional steps while throttling OSD IPC to `1%` / `~60 Hz`
+  - Adaptive **One-Euro (`1€`) low-pass filter** in mm-space (`filter_reset` on anchor + signed reversal guard) + Bluetooth burst velocity smoothing
+  - **Backend-aware quantization**: dispatch raw `max_brightness` / `PA_VOLUME_NORM` units when `native_max > 100 && !handles_native_osd`, while throttling fade managers (`kde`/`gnome`) cleanly
   - Selectable **curve shapes** (`smoothstep`, `linear`, `exponential`, `piecewise`) + `step_pct` / `min_val` / `max_val` / `wrap` + optional **perceptual audio (dB)** & **perceptual backlight (gamma)** curves
   - Optional **momentum coasting** (`120 Hz` `timerfd` decay with instant touch brake)
-- [ ] **Standalone Multitouch Classifier (`src/gesture/`)**:
-  - Coherent `settle_window_ms` finger-count stabilization (`1–5` fingers, `1F` scoped safely to edge/corner `zone`s)
+- [ ] **Standalone Multitouch Classifier & Standard TOML Engine (`src/gesture/`, `third_party/tomlc99`)**:
+  - Coherent `settle_window_ms` finger-count stabilization (`1–5` fingers, `1F`/`2F` gated by explicit passthrough opt-ins)
   - Full classification: `tap`, `double_tap`, `triple_tap`, `hold` (`hold_ms`), `tap_hold`, `click`, `swipe`, `pinch`, `rotate` (`cw`/`ccw`), wrist `angle_offset_deg`, clickpad stabilization, and `libudev` DWT guard
-  - Modes: `standalone | hybrid | ipc_only` + auto-detected DE default profiles + switchable `[profile.<name>]` overlays
+  - Transactional config reload (`tomlc99`) + modes (`standalone | hybrid | ipc_only`) + DE profiles + `[profile.<name>]` overlays
 - [ ] **Cross-Everything Action Engine (`src/actions/`)**:
-  - `slider` (with per-gesture curve & `pipe:/unix:/dbus:` custom hooks), `rel_scroll` (`REL_WHEEL_HI_RES` / `REL_HWHEEL_HI_RES`), `key` / `key_hold` (`/dev/uinput`), `mouse_btn`, `mpris`, `dbus`, async `exec`, and `on_begin`/`on_update`/`on_end`/`on_cancel` chains
-- [ ] **Context Rules & Max Customization Diagnostics**: Async cached `when.app`/`when.title`/`when.modifiers`/`when.device`/`when.power`/`when.lid_closed`, `precislided --validate`, `--doctor`, `--monitor`, `--bench`, and `precislide-ctl explain` / `profile`
+  - Async coalesce-latest worker (`eventfd`, `< 0.5 ms` p99 hot loop), `slider` (`vol`/`bright`/custom `pipe:/unix:/dbus:`), `rel_scroll`, `key`/`key_hold` (`/dev/uinput`), `mouse_btn`, `mpris`, `dbus`, async `exec`, and lifecycle hooks
+- [ ] **Diagnostics & 5-Stage Test-Train Verification (`docs/TEST_AND_VALIDATION_PLAN.md`)**:
+  - `precislided --validate`, `--doctor`, `--monitor`, `--bench`, `precislide-ctl explain`/`profile`
+  - Sanitizers (`ASan+UBSan+LSan`), `tomlc99` fuzzing, `1,000x` reload leak check, and `9+` golden recorded `evdev` trace replay gates
 - [ ] **Backend & Build Parity**: Native `libpipewire-0.3` backend, `libudev` netlink hotplug, `SwayOSD`/`Wob` OSD adapters, `Meson` build system alongside `Makefile`
 - [ ] **Sanitizer + Replay CI**: ASan/UBSan + recorded multi-finger `evdev` binary trace replay tests
 

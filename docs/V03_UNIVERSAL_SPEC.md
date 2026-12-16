@@ -56,10 +56,15 @@ To work out-of-the-box on **GNOME, KDE, Hyprland, Sway, Niri, River, COSMIC, XFC
    - **Edge guard**: Ignore initial touchdowns starting within `edge_guard_mm` (`5.0 mm`) unless matching an explicit `edge_swipe` rule.
    - **Disable-while-typing (DWT)**: Optional passive read of `ID_INPUT_KEYBOARD` `evdev` devices (`libudev`) to ignore accidental palm taps within `typing_guard_ms` (`250 ms`) of a non-modifier keypress (disabled during active holds!).
 
-### 2.2 Operation Modes (`general.mode`)
-- `standalone`: `precislided` classifies all taps, clicks, swipes, and pinches directly.
+### 2.2 Operation Modes & Collision Safety (`general.mode`)
+- `standalone`: `precislided` classifies all taps, clicks, swipes, and pinches directly (3F–5F default; `1F`/`2F` require explicit `allow_cursor_passthrough = true` / `allow_two_finger = true` because passive `O_RDONLY` does not suppress cursor motion/2F scroll in the compositor).
 - `hybrid`: `precislided` handles gestures configured in `[[gesture]]` AND keeps accepting `precislide-ctl start/stop` over IPC (ideal for KDE `InputActions` or Hyprland plugins).
 - `ipc_only`: `v0.2.0` mode—passive listener driven strictly by external gesture tools.
+
+### 2.3 Bounded-Latency & Worker Architecture
+- **Hot Loop (`< 0.5 ms` p99 budget)**: Runs `evdev` MT slots, `1€` filter (`filter_reset` on anchor & reversal boost), `timerfd` coasting, IPC `sfd`, and `/dev/uinput` key synthesis. Never blocks on I2C (`libddcutil`), slow D-Bus calls, or subprocesses.
+- **Async Coalesce Worker**: Slow outputs (`libddcutil` external monitor brightness, optional focus polling) run on a worker queue woken via `eventfd`, coalescing intermediate updates to the latest target so 30–80 ms I2C latency never queues or drops touchpad frames.
+- **Standard TOML Engine & Transactional Reload**: Uses embedded MIT `tomlc99` (`third_party/`) for full inline-table / `[[gesture]]` / `include` support; `SIGHUP` / `reload` stages and validates before swapping active config.
 
 ---
 
@@ -121,6 +126,7 @@ edge_guard_mm = 5.0
 typing_guard_ms = 250
 ignore_when_locked = true
 allow_two_finger = false     # Opt-in guard so 2F scroll/zoom isn't broken by accident
+allow_cursor_passthrough = false # Opt-in guard for 1F edge rules in passive mode
 
 [smoothness]
 filter = "one_euro"          # none | one_euro
@@ -239,4 +245,4 @@ osd_silent = true
 - `precislide-ctl profile <name>`: Switch active `[profile.<name>]` rule overlay on the fly.
 - `precislided --bench <trace.bin>`: Deterministic latency & velocity-curve benchmark against recorded `evdev` traces.
 
-*(See [docs/EDGE_CASES_AND_HARDENING.md](EDGE_CASES_AND_HARDENING.md) for the complete register of `SYN_DROPPED`, Semi-MT/Type-A, clickpad wobble, async `when.app` cache, zero-delay `double_tap`, `rotate` unwrap, boot-race lazy re-probe, D-Bus activatable OSD, and UID socket isolation rules.)*
+*(See [docs/EDGE_CASES_AND_HARDENING.md](EDGE_CASES_AND_HARDENING.md) for the complete edge-case register and [docs/TEST_AND_VALIDATION_PLAN.md](TEST_AND_VALIDATION_PLAN.md) for the 5-stage test-train, recorded trace corpus, fault-injection, and `< 0.5 ms` latency acceptance gates.)*

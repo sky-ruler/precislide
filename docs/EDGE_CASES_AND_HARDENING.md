@@ -132,3 +132,26 @@ This document catalogs real-world Linux hardware, protocol, compositor, security
 - **Trap**: With 14 customization dimensions (`app`, `modifiers`, `device`, `zone`, `priority`, `type`, `fingers`, `direction`), users can write two rules where one unintentionally shadows another.
 - **Solution**: Enforce deterministic specificity ranking (`(has_app + has_modifiers + has_device + has_zone, priority, declaration_order)`), run `precislided --validate` to warn on shadowed rules, and expose `precislide-ctl explain` to trace the winning rule for any live gesture.
 
+### 5.6 `1F` Edge & `2F` Passive Cursor / Scroll Collisions
+- **Trap**: In passive `O_RDONLY` mode, the compositor (`libinput`) still receives `1`-finger edge moves (moving the mouse cursor and potentially clicking window close buttons!) and `2`-finger gestures (scrolling or browser pinch-zooming concurrently with `precislide`!).
+- **Solution**:
+  - Require explicit opt-in (`allow_cursor_passthrough = true` for `1F` rules and `allow_two_finger = true` for `2F` rules) and emit loud collision warnings in `--doctor` & `--validate`.
+  - Recommend `3F`–`5F` rules or compositor-hook `hybrid` mode by default, keeping exclusive `EVIOCGRAB` + `uinput` pointer-proxy out of the default safety path unless explicitly requested later.
+
+### 5.7 One-Euro (`1€`) Initialization Spike & Mid-Swipe Reversal Lag
+- **Trap**: If the `1€` low-pass state is zero-initialized instead of seeded at `(anchor_x, anchor_y, t0)`, frame 1 computes a massive fake jump from `(0, 0)`! Conversely, heavy low-pass smoothing at low cutoff introduces overshoot when the user swipes up fast and reverses down cleanly without lifting.
+- **Solution**: Strictly invoke `filter_reset(anchor_x, anchor_y, anchor_ms)` at gesture lock, and boost/reset filter state cleanly on signed axis reversal so reversing mid-swipe snaps back crisply with zero rubber-band lag.
+
+### 5.8 Backend `native_max` Split (`sysfs`/`pulse` vs PowerDevil/GSD `0..100`)
+- **Trap**: `org.gnome.SettingsDaemon.Power.Screen.Brightness` only accepts integer `0..100`, and `KDE PowerDevil` animates its built-in OSD whenever `setBrightness` arrives. Firing sub-percent fractional updates into D-Bus power managers causes animation lag even when `rounded_pct` did not change.
+- **Solution**: Expose `backend->native_max` cleanly: enable sub-percent raw dispatch **only** when `native_max > 100 && !handles_native_osd` (`sysfs`, `logind`, `pulse`, `pipewire`), while capping D-Bus fade managers (`kde`, `gnome`) cleanly to `1%` steps at `<= 60 Hz` + final flush on lift.
+
+### 5.9 Nested TOML Parsing & Config Reload Atomicity
+- **Trap**: Hand-rolled string parsers break subtly on inline tables (`when = { app = "..." }`), arrays of tables (`[[gesture]]`), nested arrays, and `include` files—and tearing down working backends before validating a reloaded config leaves the user with dead sliders!
+- **Solution**: Embed a clean, MIT-licensed standard C TOML parser (`tomlc99` in `third_party/`) fuzzed under `ASan+UBSan`, and execute **transactional reload**: parse + `--validate` into a staging `PrecislideConfig`, swapping backends/rules only after validation succeeds.
+
+### 5.10 Slow I/O (`libddcutil`) & Privilege Safety
+- **Trap**: DDC/CI I2C monitor writes take `30–80 ms` synchronously, blocking `140 Hz` `evdev` reads and watchdog timers if run on the main thread; meanwhile installing persistent daemons `setuid` root creates local security risk.
+- **Solution**: Route slow targets (`libddcutil`, fallback focus queries) through a dedicated **async worker thread (`eventfd` wakeup, coalesce-latest-value semantics)** keeping hot-loop p99 latency `< 0.5 ms`, and never install `precislided` with `setuid` root or elevated capabilities (`udev` `uaccess` + `0600` socket permissions only).
+
+

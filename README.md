@@ -70,6 +70,7 @@ precislide-ctl status
 - [ROADMAP.md](ROADMAP.md) — Milestones (`v0.2` implemented, `v0.3` universal standalone, `v0.4` DDC/custom, `v1.0` packages)
 - [docs/V03_UNIVERSAL_SPEC.md](docs/V03_UNIVERSAL_SPEC.md) — `v0.3` smoothness v2 (`1€` filter, native-unit dispatch, perceptual curves), standalone classifier, `uinput`/`MPRIS2`, full `[[gesture]]` config spec
 - [docs/EDGE_CASES_AND_HARDENING.md](docs/EDGE_CASES_AND_HARDENING.md) — Hardware (`SYN_DROPPED`, Semi-MT/Type-A, clickpad wobble), compositor collisions, OLED/multi-card traps, boot-race & security hardening
+- [docs/TEST_AND_VALIDATION_PLAN.md](docs/TEST_AND_VALIDATION_PLAN.md) — 5-stage test-train, recorded `evdev` trace corpus, fault injection, sanitizer & latency benchmarks
 - [docs/CICD_AND_PACKAGING.md](docs/CICD_AND_PACKAGING.md) — Multi-distro CI/CD, ASan/UBSan sanitizers, trace replay, and release packaging plan
 - [AGENTS.md](AGENTS.md) — Maintainer & AI agent engineering invariants
 - [CONTRIBUTING.md](CONTRIBUTING.md) — Contributing guide

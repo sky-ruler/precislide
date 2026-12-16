@@ -37,6 +37,9 @@ Any PR or patch that violates these invariants should be rejected:
    - Handle `SYN_DROPPED` via slot reset + `EVIOCGMTSLOTS` / `libevdev` sync, tolerate `INPUT_PROP_SEMI_MT` and Type-A MT pads cleanly, never mis-trigger on `PrepareForSleep` / locked VT (`LockedHint`), use UID-scoped `/tmp/precislide-<uid>.sock` fallback when `XDG_RUNTIME_DIR` is unset, and probe D-Bus `ListActivatableNames` + lazy `NameOwnerChanged` recovery so boot startup races never permanently disable audio/OSD/brightness.
 9. **Non-Blocking Context & Zero-Delay Tap Rule (v0.3+)**:
    - Window focus / title matching (`when.app`, `when.title`) MUST read an asynchronously updated cache and never invoke synchronous subprocesses or blocking IPC on touchdown; single `tap` rules MUST fire immediately on lift unless a matching `double_tap` / `triple_tap` rule is configured for that `(fingers, zone, modifiers)` tuple.
+10. **Hot-Loop Latency Budget & Transactional Reload (v0.3+)**:
+   - Never run slow blocking I/O (`libddcutil` I2C, synchronous D-Bus >50 ms) on the `evdev` `poll()` thread; offload via coalesce-latest async worker (`eventfd`) maintaining `< 0.5 ms` p99 frame latency.
+   - Config parsing uses embedded `tomlc99` (no brittle nested hand-parsers), and `SIGHUP` / `reload` MUST validate the new config completely before modifying active backends or held keys.
 
 ## 3. Coding Standards (C11)
 
