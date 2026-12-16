@@ -1,0 +1,112 @@
+# InputActions 0.9.2+ configuration preset for KDE Plasma 6 Wayland
+# Continuous evdev velocity-accelerated sliders via precislide (v0.1: gesture-sliderd)
+# Update the gesture-ctl path below if installed to ~/.local/bin instead of /usr/local/bin.
+
+device_rules:
+  - conditions: $touchpad
+    motion_threshold_3: 2
+    swipe:
+      angle_tolerance: 45
+
+touchpad:
+  gestures:
+    # ---------------------------------------------------------
+    # 3-Finger Gestures (Windows 11 + macOS Hybrid)
+    # ---------------------------------------------------------
+
+    # 3-Finger Swipe Up -> Mission Control / Overview
+    - type: swipe
+      fingers: 3
+      direction: up
+      actions:
+        - on: begin
+          plasma_shortcut: kwin,Overview
+
+    # 3-Finger Swipe Down -> Show Desktop
+    - type: swipe
+      fingers: 3
+      direction: down
+      actions:
+        - on: begin
+          plasma_shortcut: kwin,Show Desktop
+
+    # 3-Finger Swipe Left/Right -> Interactive Window Switcher (Alt+Tab)
+    - type: swipe
+      fingers: 3
+      direction: left_right
+      actions:
+        - on: begin
+          input:
+            - keyboard: [ +leftalt, tab ]
+        - on: update
+          interval: -36
+          input:
+            - keyboard: [ leftshift+tab ]
+        - on: update
+          interval: 36
+          input:
+            - keyboard: [ tab ]
+        - on: end_cancel
+          input:
+            - keyboard: [ -leftalt ]
+
+    # 3-Finger Pinch In / Out -> Minimize / Maximize active window
+    - type: pinch
+      fingers: 3
+      direction: in
+      actions:
+        - on: begin
+          plasma_shortcut: kwin,Window Minimize
+
+    - type: pinch
+      fingers: 3
+      direction: out
+      actions:
+        - on: begin
+          plasma_shortcut: kwin,Window Maximize
+
+    # ---------------------------------------------------------
+    # 4-Finger Precision Sliders (fast swipe = 0-100%, slow = 1%)
+    # ---------------------------------------------------------
+
+    # 4-Finger Swipe Up/Down -> Continuous Velocity-Accelerated Volume Slider
+    - type: swipe
+      fingers: 4
+      direction: up_down
+      actions:
+        - on: begin
+          command: /usr/local/bin/gesture-ctl start vol
+        - on: end_cancel
+          command: /usr/local/bin/gesture-ctl stop
+
+    # 4-Finger Swipe Left/Right -> Continuous Velocity-Accelerated Brightness Slider
+    - type: swipe
+      fingers: 4
+      direction: left_right
+      actions:
+        - on: begin
+          command: /usr/local/bin/gesture-ctl start bright
+        - on: end_cancel
+          command: /usr/local/bin/gesture-ctl stop
+
+    # 4-Finger Pinch In / Out -> Desktop Grid View / Overview
+    - type: pinch
+      fingers: 4
+      direction: in
+      actions:
+        - on: begin
+          plasma_shortcut: kwin,Grid View
+
+    - type: pinch
+      fingers: 4
+      direction: out
+      actions:
+        - on: begin
+          plasma_shortcut: kwin,Overview
+
+    # 4-Finger Tap -> Play/Pause Media (requires user in 'input' group)
+    - type: tap
+      fingers: 4
+      actions:
+        - on: end
+          plasma_shortcut: mediacontrol,playpausemedia

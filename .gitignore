@@ -1,0 +1,27 @@
+# Build outputs
+/build/
+/bin/
+*.o
+*.a
+*.so
+*.out
+
+# Compiled prototype binaries
+/gesture-sliderd
+/gesture-ctl
+/precislided
+/precislide-ctl
+
+# Editor / IDE / OS artifacts
+.vscode/
+.idea/
+.cache/
+compile_commands.json
+*.swp
+*~
+.DS_Store
+
+# Test / runtime artifacts
+*.sock
+*.log
+tests/traces/local-*
