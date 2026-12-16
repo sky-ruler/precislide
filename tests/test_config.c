@@ -1,4 +1,5 @@
 #include "precislide/config.h"
+#include "precislide/actions.h"
 
 #include <assert.h>
 #include <linux/input-event-codes.h>
@@ -97,6 +98,51 @@ int main(void) {
     fclose(fp);
     assert(ps_config_load(&cfg, bad, 1) == 0);
     unlink(bad);
+
+    /* v0.6.0 config additions: edge gestures toggle, tap_lift_grace_ms, natural_scroll, tap_hold, mouse_btn, zoom */
+    const char *v06 = "/tmp/precislide-test-v06.toml";
+    fp = fopen(v06, "w");
+    assert(fp != NULL);
+    fprintf(fp,
+            "allow_cursor_passthrough = false\n"
+            "allow_two_finger = false\n"
+            "allow_edge_gestures = true\n"
+            "tap_lift_grace_ms = 70\n"
+            "natural_scroll = true\n"
+            "[[gesture]]\n"
+            "id = \"edge_vol\"\n"
+            "type = \"swipe\"\n"
+            "fingers = 1\n"
+            "zone = \"right_edge\"\n"
+            "direction = \"up_down\"\n"
+            "action = \"slider\"\n"
+            "target = \"vol\"\n"
+            "[[gesture]]\n"
+            "id = \"pinch_zoom\"\n"
+            "type = \"pinch\"\n"
+            "fingers = 2\n"
+            "zone = \"left_edge\"\n"
+            "direction = \"in_out\"\n"
+            "action = \"slider\"\n"
+            "target = \"zoom\"\n"
+            "[[gesture]]\n"
+            "id = \"th_3f\"\n"
+            "type = \"tap_hold\"\n"
+            "fingers = 3\n"
+            "action = \"mouse_btn\"\n"
+            "target = \"BTN_SIDE\"\n");
+    fclose(fp);
+    assert(ps_config_load(&cfg, v06, 0) == 0);
+    unlink(v06);
+    assert(cfg.allow_edge_gestures == 1 && cfg.tap_lift_grace_ms == 70 && cfg.natural_scroll == 1);
+    assert(cfg.gesture_count == 3);
+    assert(cfg.gestures[1].target_kind == PS_TARGET_ZOOM);
+    assert(cfg.gestures[2].type == PS_GESTURE_TAP_HOLD && cfg.gestures[2].action == PS_ACTION_MOUSE_BTN);
+    assert(ps_actions_parse_key("BTN_SIDE") == BTN_SIDE);
+    assert(ps_actions_parse_key("BTN_EXTRA") == BTN_EXTRA);
+    warns = 0;
+    assert(ps_config_validate(&cfg, rep, sizeof(rep), &warns) == 0);
+    assert(warns == 0);
 
     printf("test_config: all assertions passed\n");
     return 0;

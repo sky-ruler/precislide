@@ -285,6 +285,9 @@ void ps_config_defaults(PrecislideConfig *cfg) {
     cfg->ignore_when_locked = 1;
     cfg->allow_two_finger = 0;
     cfg->allow_cursor_passthrough = 0;
+    cfg->allow_edge_gestures = 1;
+    cfg->tap_lift_grace_ms = 55;
+    cfg->natural_scroll = 0;
 
     cfg->idle_timeout_ms = 350;
     cfg->max_gesture_ms = 2000;
@@ -577,6 +580,9 @@ static int parse_toml_file(PrecislideConfig *cfg, const char *path, int depth) {
             else if (strcmp(key, "ignore_when_locked") == 0) cfg->ignore_when_locked = parse_bool(v, 1);
             else if (strcmp(key, "allow_two_finger") == 0) cfg->allow_two_finger = parse_bool(v, 0);
             else if (strcmp(key, "allow_cursor_passthrough") == 0) cfg->allow_cursor_passthrough = parse_bool(v, 0);
+            else if (strcmp(key, "allow_edge_gestures") == 0) cfg->allow_edge_gestures = parse_bool(v, 1);
+            else if (strcmp(key, "tap_lift_grace_ms") == 0) cfg->tap_lift_grace_ms = atoi(v);
+            else if (strcmp(key, "natural_scroll") == 0) cfg->natural_scroll = parse_bool(v, 0);
             else if (strcmp(key, "idle_timeout_ms") == 0) cfg->idle_timeout_ms = atoi(v);
             else if (strcmp(key, "max_gesture_ms") == 0) cfg->max_gesture_ms = atoi(v);
             else if (strcmp(key, "min_step_norm") == 0) cfg->min_step_norm = atof(v);
@@ -615,6 +621,8 @@ static void sanitize_config(PrecislideConfig *cfg) {
     if (cfg->bright_dbus_max_hz > 250) cfg->bright_dbus_max_hz = 250;
     if (cfg->settle_window_ms < 0) cfg->settle_window_ms = 0;
     if (cfg->settle_window_ms > 150) cfg->settle_window_ms = 150;
+    if (cfg->tap_lift_grace_ms < 0) cfg->tap_lift_grace_ms = 0;
+    if (cfg->tap_lift_grace_ms > 200) cfg->tap_lift_grace_ms = 200;
     sanitize_curve(&cfg->curve);
     for (int i = 0; i < cfg->gesture_count; i++) {
         if (cfg->gestures[i].has_curve_override) sanitize_curve(&cfg->gestures[i].curve);
@@ -687,7 +695,8 @@ int ps_config_validate(const PrecislideConfig *cfg, char *report_buf, size_t rep
                                         i, r->id, r->fingers);
             }
         }
-        if (r->fingers == 1 && !cfg->allow_cursor_passthrough) {
+        if (r->fingers == 1 && !cfg->allow_cursor_passthrough &&
+            !(cfg->allow_edge_gestures && r->zone != PS_ZONE_FULL && r->zone != PS_ZONE_CENTER)) {
             warns++;
             if (report_buf && off + 120 < report_cap) {
                 off += (size_t)snprintf(report_buf + off, report_cap - off,
@@ -695,7 +704,8 @@ int ps_config_validate(const PrecislideConfig *cfg, char *report_buf, size_t rep
                                         i, r->id);
             }
         }
-        if (r->fingers == 2 && !cfg->allow_two_finger) {
+        if (r->fingers == 2 && !cfg->allow_two_finger &&
+            !(cfg->allow_edge_gestures && r->zone != PS_ZONE_FULL && r->zone != PS_ZONE_CENTER)) {
             warns++;
             if (report_buf && off + 120 < report_cap) {
                 off += (size_t)snprintf(report_buf + off, report_cap - off,

@@ -82,6 +82,7 @@ void ps_ctx_destroy(void);
 void ps_ctx_get_snapshot(PsFocusSnapshot *out);
 int ps_ctx_is_session_locked(void);
 void ps_ctx_refresh_active_window(char *app_buf, size_t app_cap, char *title_buf, size_t title_cap);
+void ps_ctx_refresh_power_lid(int *power_mode, int *lid_closed);
 int ps_ctx_detect_competing_daemons(char *out_buf, size_t out_cap);
 
 #ifdef PRECISLIDE_HAVE_DBUS

@@ -113,6 +113,9 @@ typedef struct {
     int ignore_when_locked;
     int allow_two_finger;
     int allow_cursor_passthrough;
+    int allow_edge_gestures;
+    int tap_lift_grace_ms;
+    int natural_scroll;
 
     int idle_timeout_ms;
     int max_gesture_ms;

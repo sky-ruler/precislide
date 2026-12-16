@@ -71,16 +71,29 @@ STUDIO_BIN="${ROOT}/studio/target/release/precislide-studio"
 ARCH="$(uname -m)"
 if [[ ! -x "${STUDIO_BIN}" ]]; then
     if [[ "${ARCH}" == "x86_64" ]] && command -v curl >/dev/null 2>&1 && [[ -z "${PRECISLIDE_SKIP_PREBUILT:-}" ]]; then
-        REL_URL="https://github.com/sky-ruler/precislide/releases/latest/download/precislide-studio-linux-x86_64"
+        REL_BASE="https://github.com/sky-ruler/precislide/releases/latest/download"
+        REL_URL="${REL_BASE}/precislide-studio-linux-x86_64"
+        SUM_TMP="$(mktemp /tmp/precislide-sums-XXXXXX)"
         mkdir -p "${ROOT}/studio/target/release"
-        log "Downloading prebuilt precislide-studio GPU app (no Rust compiler needed)..."
+        log "Downloading prebuilt precislide-studio app (no Rust compiler needed)..."
         if curl -fsSL --connect-timeout 8 --max-time 60 "${REL_URL}" -o "${STUDIO_BIN}.tmp" 2>/dev/null; then
-            chmod 0755 "${STUDIO_BIN}.tmp"
-            mv "${STUDIO_BIN}.tmp" "${STUDIO_BIN}"
-            log "Downloaded precislide-studio cleanly."
+            local_ok=1
+            if curl -fsSL --connect-timeout 5 --max-time 20 "${REL_BASE}/SHA256SUMS" -o "${SUM_TMP}" 2>/dev/null; then
+                if ! (cd "$(dirname "${STUDIO_BIN}.tmp")" && grep -F "precislide-studio-linux-x86_64" "${SUM_TMP}" | sed "s#precislide-studio-linux-x86_64#$(basename "${STUDIO_BIN}.tmp")#" | sha256sum -c --status); then
+                    warn "SHA256 verification failed for downloaded precislide-studio binary; falling back to local build."
+                    rm -f "${STUDIO_BIN}.tmp"
+                    local_ok=0
+                fi
+            fi
+            if [[ "${local_ok}" == "1" ]]; then
+                chmod 0755 "${STUDIO_BIN}.tmp"
+                mv "${STUDIO_BIN}.tmp" "${STUDIO_BIN}"
+                log "Downloaded precislide-studio cleanly."
+            fi
         else
             rm -f "${STUDIO_BIN}.tmp"
         fi
+        rm -f "${SUM_TMP}"
     fi
 fi
 

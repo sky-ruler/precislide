@@ -433,12 +433,277 @@ static int run_x11_watcher(void) {
     return 0;
 }
 
+static int run_niri_watcher(void) {
+    const char *sock = getenv("NIRI_SOCKET");
+    int fd = connect_unix_path(sock);
+    if (fd < 0) return -1;
+
+    ssize_t wr = write(fd, "\"EventStream\"\n", 14);
+    if (wr != 14) {
+        close(fd);
+        return -1;
+    }
+
+    char line[4096];
+    size_t len = 0;
+    while (g_ctx_running) {
+        struct pollfd pfds[2] = {
+            {.fd = g_wake_pipe[0], .events = POLLIN},
+            {.fd = fd, .events = POLLIN}
+        };
+        if (poll(pfds, 2, -1) < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (pfds[0].revents & POLLIN) break;
+        if (pfds[1].revents & (POLLIN | POLLHUP | POLLERR)) {
+            if (len >= sizeof(line) - 1) len = 0;
+            size_t avail = sizeof(line) - 1 - len;
+            ssize_t n = read(fd, line + len, avail);
+            if (n <= 0) break;
+            if ((size_t)n > avail) n = (ssize_t)avail;
+            len += (size_t)n;
+            line[len] = '\0';
+            char *s = line, *nl = NULL;
+            while ((nl = strchr(s, '\n')) != NULL) {
+                *nl = '\0';
+                if (strstr(s, "WindowFocusChanged") != NULL || strstr(s, "WindowOpenedOrChanged") != NULL) {
+                    char app[96] = "", title[192] = "";
+                    int pid = 0;
+                    extract_json_str(s, "app_id", app, sizeof(app));
+                    extract_json_str(s, "title", title, sizeof(title));
+                    extract_json_int(s, "pid", &pid);
+                    if (app[0] || title[0]) update_focus(app, title, pid);
+                }
+                s = nl + 1;
+            }
+            size_t rem = strlen(s);
+            if (rem >= sizeof(line) - 1) rem = 0;
+            if (rem > 0 && s != line) memmove(line, s, rem);
+            len = rem;
+        }
+    }
+    close(fd);
+    return 0;
+}
+
+#ifdef PRECISLIDE_HAVE_DBUS
+static DBusHandlerResult dbus_focus_handler(DBusConnection *conn, DBusMessage *msg, void *user) {
+    (void)conn;
+    (void)user;
+    if (dbus_message_is_method_call(msg, "io.github.sky_ruler.precislide.Focus", "Changed") ||
+        dbus_message_is_signal(msg, "org.gnome.Shell.Extensions.FocusedWindow", "FocusedWindowChanged")) {
+        const char *app = NULL;
+        const char *title = NULL;
+        dbus_int32_t pid = 0;
+        DBusMessageIter it;
+        if (dbus_message_iter_init(msg, &it) && dbus_message_iter_get_arg_type(&it) == DBUS_TYPE_STRING) {
+            dbus_message_iter_get_basic(&it, &app);
+            if (dbus_message_iter_next(&it) && dbus_message_iter_get_arg_type(&it) == DBUS_TYPE_STRING) {
+                dbus_message_iter_get_basic(&it, &title);
+            }
+            if (dbus_message_iter_next(&it) && dbus_message_iter_get_arg_type(&it) == DBUS_TYPE_INT32) {
+                dbus_message_iter_get_basic(&it, &pid);
+            } else if (dbus_message_iter_get_arg_type(&it) == DBUS_TYPE_UINT32) {
+                dbus_uint32_t up = 0;
+                dbus_message_iter_get_basic(&it, &up);
+                pid = (dbus_int32_t)up;
+            }
+        }
+        if (app || title) update_focus(app ? app : "", title ? title : "", (int)pid);
+        if (dbus_message_get_type(msg) == DBUS_MESSAGE_TYPE_METHOD_CALL) {
+            DBusMessage *rep = dbus_message_new_method_return(msg);
+            if (rep) {
+                dbus_connection_send(conn, rep, NULL);
+                dbus_message_unref(rep);
+            }
+        }
+        return DBUS_HANDLER_RESULT_HANDLED;
+    }
+    return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+}
+
+static int run_dbus_desktop_focus_watcher(void) {
+    int is_kde = (getenv("KDE_FULL_SESSION") != NULL);
+    const char *cur_de = getenv("XDG_CURRENT_DESKTOP");
+    int is_gnome = (cur_de && strstr(cur_de, "GNOME") != NULL);
+    if (!is_kde && !is_gnome) return -1;
+
+    DBusError err;
+    dbus_error_init(&err);
+    DBusConnection *conn = dbus_bus_get_private(DBUS_BUS_SESSION, &err);
+    if (!conn || dbus_error_is_set(&err)) {
+        dbus_error_free(&err);
+        if (conn) dbus_connection_unref(conn);
+        return -1;
+    }
+    dbus_connection_set_exit_on_disconnect(conn, FALSE);
+    dbus_bus_request_name(conn, "io.github.sky_ruler.precislide", DBUS_NAME_FLAG_REPLACE_EXISTING, &err);
+    dbus_error_free(&err);
+    dbus_connection_add_filter(conn, dbus_focus_handler, NULL, NULL);
+    dbus_bus_add_match(conn, "type='signal',interface='org.gnome.Shell.Extensions.FocusedWindow'", &err);
+    dbus_error_free(&err);
+
+    char js_path[256] = "";
+    int kwin_loaded = 0;
+    if (is_kde && ps_dbus_name_has_owner(conn, "org.kde.KWin")) {
+        const char *rt = getenv("XDG_RUNTIME_DIR");
+        snprintf(js_path, sizeof(js_path), "%s/precislide-kwin-focus-%ld.js",
+                 (rt && *rt) ? rt : "/tmp", (long)getpid());
+        FILE *fp = fopen(js_path, "w");
+        if (fp) {
+            fprintf(fp,
+                    "function _psReport(w){if(!w)return;"
+                    "callDBus('io.github.sky_ruler.precislide','/Focus',"
+                    "'io.github.sky_ruler.precislide.Focus','Changed',"
+                    "String(w.resourceClass||''),String(w.caption||''),"
+                    "Math.round(Number(w.pid||0)));}\n"
+                    "if(workspace.windowActivated)workspace.windowActivated.connect(_psReport);\n"
+                    "if(workspace.activeWindow)_psReport(workspace.activeWindow);\n");
+            fclose(fp);
+            DBusMessage *unload = dbus_message_new_method_call(
+                "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "unloadScript");
+            if (unload) {
+                const char *pn = "precislide_focus";
+                dbus_message_append_args(unload, DBUS_TYPE_STRING, &pn, DBUS_TYPE_INVALID);
+                DBusMessage *ur = dbus_connection_send_with_reply_and_block(conn, unload, 150, &err);
+                dbus_error_free(&err);
+                dbus_message_unref(unload);
+                if (ur) dbus_message_unref(ur);
+            }
+            DBusMessage *load = dbus_message_new_method_call(
+                "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "loadScript");
+            if (load) {
+                const char *sp = js_path;
+                const char *pn = "precislide_focus";
+                dbus_message_append_args(load, DBUS_TYPE_STRING, &sp,
+                                         DBUS_TYPE_STRING, &pn, DBUS_TYPE_INVALID);
+                DBusMessage *lr = dbus_connection_send_with_reply_and_block(conn, load, 200, &err);
+                dbus_error_free(&err);
+                dbus_message_unref(load);
+                if (lr) {
+                    dbus_int32_t sid = -1;
+                    dbus_message_get_args(lr, &err, DBUS_TYPE_INT32, &sid, DBUS_TYPE_INVALID);
+                    dbus_error_free(&err);
+                    dbus_message_unref(lr);
+                    if (sid >= 0) {
+                        kwin_loaded = 1;
+                        DBusMessage *start = dbus_message_new_method_call(
+                            "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "start");
+                        if (start) {
+                            dbus_connection_send(conn, start, NULL);
+                            dbus_connection_flush(conn);
+                            dbus_message_unref(start);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    int dfd = -1;
+    (void)dbus_connection_get_unix_fd(conn, &dfd);
+    while (g_ctx_running) {
+        if (dfd >= 0) {
+            struct pollfd pfds[2] = {
+                {.fd = g_wake_pipe[0], .events = POLLIN},
+                {.fd = dfd, .events = POLLIN}
+            };
+            if (poll(pfds, 2, 250) < 0) {
+                if (errno == EINTR) continue;
+                break;
+            }
+            if (pfds[0].revents & POLLIN) break;
+        } else {
+            struct pollfd pfd = {.fd = g_wake_pipe[0], .events = POLLIN};
+            if (poll(&pfd, 1, 200) > 0 && (pfd.revents & POLLIN)) break;
+        }
+        dbus_connection_read_write_dispatch(conn, 0);
+    }
+
+    if (kwin_loaded) {
+        DBusMessage *unload = dbus_message_new_method_call(
+            "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "unloadScript");
+        if (unload) {
+            const char *pn = "precislide_focus";
+            dbus_message_append_args(unload, DBUS_TYPE_STRING, &pn, DBUS_TYPE_INVALID);
+            DBusMessage *ur = dbus_connection_send_with_reply_and_block(conn, unload, 150, &err);
+            dbus_error_free(&err);
+            dbus_message_unref(unload);
+            if (ur) dbus_message_unref(ur);
+        }
+    }
+    if (js_path[0]) unlink(js_path);
+    dbus_connection_close(conn);
+    dbus_connection_unref(conn);
+    return 0;
+}
+#endif
+
 static void *ctx_thread_main(void *arg) {
     (void)arg;
     if (run_hypr_watcher() == 0) return NULL;
     if (run_sway_i3_watcher() == 0) return NULL;
+    if (run_niri_watcher() == 0) return NULL;
+#ifdef PRECISLIDE_HAVE_DBUS
+    if (run_dbus_desktop_focus_watcher() == 0) return NULL;
+#endif
     if (run_x11_watcher() == 0) return NULL;
     return NULL;
+}
+
+void ps_ctx_refresh_power_lid(int *power_mode, int *lid_closed) {
+    if (power_mode) {
+        *power_mode = 0;
+        DIR *d = opendir("/sys/class/power_supply");
+        if (d) {
+            struct dirent *ent;
+            int saw_battery = 0;
+            while ((ent = readdir(d)) != NULL) {
+                if (ent->d_name[0] == '.') continue;
+                char tp[384], tbuf[32] = "";
+                snprintf(tp, sizeof(tp), "/sys/class/power_supply/%s/type", ent->d_name);
+                FILE *fp = fopen(tp, "r");
+                if (!fp) continue;
+                if (fgets(tbuf, sizeof(tbuf), fp)) {
+                    if (strncmp(tbuf, "Mains", 5) == 0) {
+                        char op[384], obuf[16] = "";
+                        snprintf(op, sizeof(op), "/sys/class/power_supply/%s/online", ent->d_name);
+                        FILE *ofp = fopen(op, "r");
+                        if (ofp) {
+                            if (fgets(obuf, sizeof(obuf), ofp) && atoi(obuf) == 1) *power_mode = 1;
+                            fclose(ofp);
+                        }
+                    } else if (strncmp(tbuf, "Battery", 7) == 0) {
+                        saw_battery = 1;
+                    }
+                }
+                fclose(fp);
+            }
+            closedir(d);
+            if (*power_mode == 0 && saw_battery) *power_mode = 2;
+        }
+    }
+    if (lid_closed) {
+        *lid_closed = 0;
+        DIR *ld = opendir("/proc/acpi/button/lid");
+        if (ld) {
+            struct dirent *ent;
+            while ((ent = readdir(ld)) != NULL) {
+                if (ent->d_name[0] == '.') continue;
+                char lp[384], lbuf[64] = "";
+                snprintf(lp, sizeof(lp), "/proc/acpi/button/lid/%s/state", ent->d_name);
+                FILE *fp = fopen(lp, "r");
+                if (fp) {
+                    if (fgets(lbuf, sizeof(lbuf), fp) && strstr(lbuf, "closed") != NULL) {
+                        *lid_closed = 1;
+                    }
+                    fclose(fp);
+                }
+            }
+            closedir(ld);
+        }
+    }
 }
 
 void ps_ctx_init(void) {

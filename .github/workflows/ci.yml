@@ -7,6 +7,9 @@ on:
   pull_request:
     branches: [ main ]
 
+env:
+  STRICT_CFLAGS: "-O2 -D_FORTIFY_SOURCE=3 -Wall -Wextra -Wpedantic -Wshadow -Werror -std=c11 -D_POSIX_C_SOURCE=200809L"
+
 jobs:
   build-full-gcc-clang:
     runs-on: ubuntu-latest
@@ -14,16 +17,16 @@ jobs:
       matrix:
         cc: [ gcc, clang ]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install dev dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y libdbus-1-dev libpipewire-0.3-dev libpulse-dev libasound2-dev libudev-dev libevdev-dev libddcutil-dev pkg-config
       - name: Build strict C11 (full backends)
-        run: make CC=${{ matrix.cc }} CFLAGS="-O2 -Wall -Wextra -Wpedantic -Werror -std=c11 -D_POSIX_C_SOURCE=200809L"
+        run: make CC=${{ matrix.cc }} CFLAGS="${{ env.STRICT_CFLAGS }}"
       - name: Run unit tests & hot-loop latency benchmark
         run: |
-          make CC=${{ matrix.cc }} CFLAGS="-O2 -Wall -Wextra -Wpedantic -Werror -std=c11 -D_POSIX_C_SOURCE=200809L" test
+          make CC=${{ matrix.cc }} CFLAGS="${{ env.STRICT_CFLAGS }}" test
           ./build/precislided --bench 200000
       - name: Run everyday-user install -> live IPC v2 -> revert E2E test
         run: bash ./tests/test_everyday_user.sh
@@ -31,24 +34,50 @@ jobs:
   sanitizers-asan-ubsan:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install dev dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y libdbus-1-dev libpipewire-0.3-dev libpulse-dev libasound2-dev libudev-dev libevdev-dev libddcutil-dev pkg-config
       - name: Build & test with AddressSanitizer + UndefinedBehaviorSanitizer
         run: |
-          make CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -Wall -Wextra -Wpedantic -Werror -std=c11 -D_POSIX_C_SOURCE=200809L" LDFLAGS="-fsanitize=address,undefined"
-          make CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -Wall -Wextra -Wpedantic -Werror -std=c11 -D_POSIX_C_SOURCE=200809L" LDFLAGS="-fsanitize=address,undefined" test
+          make CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -Wall -Wextra -Wpedantic -Wshadow -Werror -std=c11 -D_POSIX_C_SOURCE=200809L" LDFLAGS="-fsanitize=address,undefined"
+          make CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -Wall -Wextra -Wpedantic -Wshadow -Werror -std=c11 -D_POSIX_C_SOURCE=200809L" LDFLAGS="-fsanitize=address,undefined" test
 
   build-minimal-zero-deps:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build portable baseline (sysfs/evdev only, zero external deps)
         run: |
-          make WITH_DBUS=0 WITH_PIPEWIRE=0 WITH_PULSE=0 WITH_ALSA=0 WITH_UDEV=0 WITH_EVDEV=0 WITH_DDCUTIL=0 CFLAGS="-O2 -Wall -Wextra -Wpedantic -Werror -std=c11 -D_POSIX_C_SOURCE=200809L"
-          make WITH_DBUS=0 WITH_PIPEWIRE=0 WITH_PULSE=0 WITH_ALSA=0 WITH_UDEV=0 WITH_EVDEV=0 WITH_DDCUTIL=0 CFLAGS="-O2 -Wall -Wextra -Wpedantic -Werror -std=c11 -D_POSIX_C_SOURCE=200809L" test
+          make WITH_DBUS=0 WITH_PIPEWIRE=0 WITH_PULSE=0 WITH_ALSA=0 WITH_UDEV=0 WITH_EVDEV=0 WITH_DDCUTIL=0 CFLAGS="${{ env.STRICT_CFLAGS }}"
+          make WITH_DBUS=0 WITH_PIPEWIRE=0 WITH_PULSE=0 WITH_ALSA=0 WITH_UDEV=0 WITH_EVDEV=0 WITH_DDCUTIL=0 CFLAGS="${{ env.STRICT_CFLAGS }}" test
+
+  lint-and-packaging-gates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install linters, meson, and packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck desktop-file-utils appstream meson ninja-build dpkg-dev pkg-config libdbus-1-dev libpipewire-0.3-dev libpulse-dev libasound2-dev libudev-dev libevdev-dev libddcutil-dev
+      - name: Lint shell scripts, Desktop Entry, and AppStream metadata
+        run: |
+          shellcheck -S warning scripts/*.sh tests/test_everyday_user.sh
+          desktop-file-validate packaging/xdg/precislide-studio.desktop
+          appstreamcli validate --no-net --strict packaging/xdg/io.github.sky_ruler.precislide.metainfo.xml
+      - name: Verify Meson build, install staging, and tests
+        run: |
+          meson setup build-meson
+          meson compile -C build-meson
+          meson test -C build-meson --print-errorlogs
+          DESTDIR=/tmp/ps-meson-stage meson install -C build-meson
+          test -f /tmp/ps-meson-stage/usr/local/share/icons/hicolor/scalable/apps/io.github.sky_ruler.precislide.svg
+      - name: Build & inspect Debian package (.deb)
+        run: |
+          bash scripts/package-deb.sh
+          dpkg-deb --info dist/*.deb
+          dpkg-deb --contents dist/*.deb
 
   distro-containers:
     runs-on: ubuntu-latest
@@ -61,30 +90,42 @@ jobs:
             install: pacman -Syu --noconfirm gcc make pkgconf dbus pipewire libpulse alsa-lib systemd-libs libevdev ddcutil
           - distro: fedora
             image: quay.io/fedora/fedora:latest
-            install: dnf install -y gcc make pkgconf-pkg-config dbus-devel pipewire-devel pulseaudio-libs-devel alsa-lib-devel systemd-devel libevdev-devel libddcutil-devel
+            install: dnf install -y gcc make pkgconf-pkg-config dbus-devel pipewire-devel pulseaudio-libs-devel alsa-lib-devel systemd-devel libevdev-devel libddcutil-devel rpm-build
           - distro: alpine-musl
             image: mirror.gcr.io/library/alpine:latest
             install: apk add --no-cache gcc musl-dev make pkgconf linux-headers dbus-dev pipewire-dev pulseaudio-dev alsa-lib-dev eudev-dev libevdev-dev
     container:
       image: ${{ matrix.image }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install toolchain & dev libs (${{ matrix.distro }})
         run: ${{ matrix.install }}
       - name: Strict build & test (${{ matrix.distro }})
         run: |
-          make CFLAGS="-O2 -Wall -Wextra -Wpedantic -Werror -std=c11 -D_POSIX_C_SOURCE=200809L"
-          make CFLAGS="-O2 -Wall -Wextra -Wpedantic -Werror -std=c11 -D_POSIX_C_SOURCE=200809L" test
+          make CFLAGS="-O2 -Wall -Wextra -Wpedantic -Wshadow -Werror -std=c11 -D_POSIX_C_SOURCE=200809L"
+          make CFLAGS="-O2 -Wall -Wextra -Wpedantic -Wshadow -Werror -std=c11 -D_POSIX_C_SOURCE=200809L" test
 
   build-studio-rust-slint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Install Rust & Linux GPU/Wayland dev libs
+      - uses: actions/checkout@v7
+      - name: Install Rust toolchain cleanly
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Cache Rust Studio dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: studio
+      - name: Install Linux GPU/Wayland dev libs
         run: |
           sudo apt-get update
           sudo apt-get install -y libwayland-dev libxkbcommon-dev libfontconfig1-dev libfreetype6-dev libgl-dev libegl-dev libx11-dev libxcb-shape0-dev libxcb-xfixes0-dev pkg-config
-      - name: Check & test precislide-studio (Rust + Slint UI)
+      - name: Format, Clippy, Test & Release Build (Slint 1.19)
+        env:
+          RUSTFLAGS: "-D warnings"
         run: |
+          cargo fmt --manifest-path studio/Cargo.toml --check
+          cargo clippy --manifest-path studio/Cargo.toml --all-targets -- -D warnings
           cargo test --manifest-path studio/Cargo.toml
-          cargo check --manifest-path studio/Cargo.toml --release
+          cargo build --manifest-path studio/Cargo.toml --release

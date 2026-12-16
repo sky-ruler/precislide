@@ -1,13 +1,17 @@
+import { LineEdit, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { GlassCard, SectionTitle, StatusPill, StudioButton, TogglePill, NeonSlider, NavTab } from "components.slint";
-import { ScrollView } from "std-widgets.slint";
-
-export struct TouchPoint {
-    x_norm: float,
-    y_norm: float,
-}
+import {
+    SurfaceCard,
+    PillButton,
+    FlatSwitch,
+    StatusBadge,
+    CalibrationSlider,
+    GestureGlyph,
+    TrackpadDiagram
+} from "components.slint";
 
 export struct GestureRow {
+    orig_idx: int,
     id: string,
     enabled: bool,
     gtype: string,
@@ -16,7 +20,11 @@ export struct GestureRow {
     zone: string,
     action: string,
     target: string,
+    keys_csv: string,
+    action_summary: string,
     when_app: string,
+    invert: bool,
+    osd_silent: bool,
 }
 
 export struct TargetChip {
@@ -26,989 +34,1131 @@ export struct TargetChip {
     pct: int,
 }
 
+export struct TouchPoint {
+    x_norm: float,
+    y_norm: float,
+}
+
+component NavItem inherits Rectangle {
+    in property <string> label;
+    in property <bool> active: false;
+    callback clicked();
+
+    height: 36px;
+    border-radius: 7px;
+    background: root.active ? Theme.accent_tint : (ta.has-hover ? Theme.bg_card_hover : transparent);
+    border-width: 1px;
+    border-color: root.active ? Theme.accent_border : transparent;
+    animate background { duration: 100ms; }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        alignment: start;
+        Text {
+            text: root.label;
+            color: root.active ? #C7D7FE : Theme.text_secondary;
+            font-size: 13px;
+            font-weight: root.active ? 600 : 500;
+            vertical-alignment: center;
+        }
+    }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 export component PrecislideStudio inherits Window {
-    title: "precislide studio — Precision Telemetry & Input Console";
-    preferred-width: 1180px;
-    preferred-height: 760px;
-    min-width: 960px;
+    title: "precislide — Touchpad Gestures";
+    preferred-width: 1120px;
+    preferred-height: 730px;
+    min-width: 900px;
     min-height: 620px;
     background: Theme.bg_canvas;
 
-    // Navigation & Global Daemon Status
-    in-out property <int> active_tab: 0; // 0: Live Stage, 1: Curve Lab, 2: Gesture Matrix, 3: Target Hub, 4: Doctor
-    in property <bool> daemon_connected: false;
-    in property <string> daemon_version: "disconnected";
-    in property <string> daemon_mode: "auto";
-    in property <string> audio_backend: "none";
-    in property <string> bright_backend: "none";
-    in property <string> bright_ext_backend: "none";
-    in property <string> kbd_backend: "none";
-    in property <string> osd_backend: "none";
-    in property <int> touchpad_count: 0;
-    in property <int> uinput_ready: 0;
-    in property <int> peer_count: 0;
-    in property <string> focus_app: "—";
-    in property <string> mpris_players: "—";
-    in property <string> status_banner: "Ready";
+    // Navigation & filter state
+    in-out property <int> active_tab: 0;      // 0=Gestures, 1=Per-App, 2=Touch Test, 3=System & Calibration
+    in-out property <int> finger_filter: 0;   // 0=All, 1=1F & Edges, 2..5=2F..5F
+    in-out property <string> active_starter_preset: "essentials";
+    in-out property <string> app_filter_text: "";
+    in-out property <bool> calibration_expanded: false;
+    in-out property <bool> recording_shortcut: false;
+    in-out property <bool> confirm_uninstall_open: false;
 
-    // Live 140Hz Touchpad Telemetry
+    // Live daemon & update telemetry
+    in-out property <bool> daemon_connected: false;
+    in-out property <string> daemon_version: "offline";
+    in-out property <string> daemon_mode: "auto";
+    in-out property <string> audio_backend: "none";
+    in-out property <string> bright_backend: "none";
+    in-out property <string> bright_ext_backend: "none";
+    in-out property <string> kbd_backend: "none";
+    in-out property <string> osd_backend: "none";
+    in-out property <int> touchpad_count: 0;
+    in-out property <string> touchpad_name: "No touchpad detected";
+    in-out property <int> uinput_ready: 0;
+    in-out property <int> peer_count: 0;
+    in-out property <string> focus_app: "";
+    in-out property <string> mpris_players: "";
+    in-out property <bool> snapshot_active: false;
+    in-out property <string> latest_version: "";
+    in-out property <bool> update_available: false;
+
+    // Touch tester telemetry
     in-out property <bool> dry_run: false;
-    in property <float> pad_aspect: 1.62; // w_mm / h_mm
-    in property <float> pad_w_mm: 118.7;
-    in property <float> pad_h_mm: 72.9;
-    in property <int> live_fingers: 0;
-    in property <float> centroid_x: 0.5;
-    in property <float> centroid_y: 0.5;
-    in property <float> live_vel: 0.0;
-    in property <float> live_gain: 0.65;
-    in property <int> live_pct: 50;
-    in property <string> live_target: "none";
-    in property <string> live_rule: "";
-    in property <bool> live_active: false;
-    in property <[TouchPoint]> live_points: [];
+    in-out property <float> pad_aspect: 1.6;
+    in-out property <int> live_fingers: 0;
+    in-out property <float> centroid_x: 0.5;
+    in-out property <float> centroid_y: 0.5;
+    in-out property <float> live_vel: 0.0;
+    in-out property <float> live_gain: 1.0;
+    in-out property <int> live_pct: 0;
+    in-out property <string> live_target: "idle";
+    in-out property <string> live_rule: "ready";
+    in-out property <bool> live_active: false;
+    in-out property <[TouchPoint]> live_points: [];
 
-    // Curve & Smoothness State
+    // Global everyday settings
+    in-out property <bool> natural_scroll: false;
+    in-out property <bool> allow_two_finger: true;
+    in-out property <bool> allow_edge_gestures: true;
+    in-out property <bool> rearm_after_zero: true;
+    in-out property <bool> ignore_when_locked: true;
+    in-out property <string> engine_mode: "auto";
+
+    // Last-resort curve parameters
     in-out property <string> curve_shape: "smoothstep";
-    in-out property <string> units_mode: "auto";
-    in-out property <float> ref_span_mm: 75.0;
     in-out property <float> v_low: 0.20;
     in-out property <float> v_high: 2.20;
     in-out property <float> gain_min: 0.65;
     in-out property <float> gain_max: 3.20;
-    in-out property <float> exponent: 2.0;
+    in-out property <float> exponent: 2.00;
     in-out property <string> filter_mode: "none";
     in-out property <string> audio_scale: "linear";
     in-out property <string> bright_scale: "linear";
-    in-out property <string> engine_mode: "auto";
-    in-out property <bool> rearm_after_zero: true;
-    in-out property <int> max_volume_pct: 100;
-    in property <string> curve_stroke_svg: "";
-    in property <string> curve_fill_svg: "";
-    in property <float> marker_x_norm: 0.0;
-    in property <float> marker_y_norm: 0.85;
+    in-out property <string> curve_stroke_svg: "";
+    in-out property <string> curve_fill_svg: "";
+    in-out property <float> marker_x_norm: 0.0;
+    in-out property <float> marker_y_norm: 1.0;
 
-    // Gestures & Discovered Targets
+    // Gesture bindings state + currently selected rule fields
     in-out property <[GestureRow]> gesture_rows: [];
-    in-out property <int> selected_rule: 0;
-    in property <[TargetChip]> discovered_targets: [];
+    in-out property <int> selected_rule: 0;       // index inside filtered or full list (orig_idx)
+    in-out property <int> sel_fingers: 4;
+    in-out property <string> sel_gtype: "swipe";
+    in-out property <string> sel_direction: "up_down";
+    in-out property <string> sel_zone: "full";
+    in-out property <string> sel_action: "slider";
+    in-out property <string> sel_target: "vol";
+    in-out property <string> sel_keys_csv: "";
+    in-out property <string> sel_when_app: "";
+    in-out property <bool> sel_invert: false;
+    in-out property <bool> sel_osd_silent: false;
 
-    // 15s Safety Guard Countdown & Setup Snapshot State
-    in property <int> revert_countdown_sec: 0;
-    in property <bool> snapshot_active: false;
+    in-out property <[TargetChip]> discovered_targets: [];
+    in-out property <[string]> running_apps: [];
 
-    // Callbacks
+    // Guard / banner
+    in-out property <int> revert_countdown_sec: 0;
+    in-out property <string> status_banner: "Ready";
+
+    // Callbacks wired to Rust
+    callback apply_starter_preset(string);
+    callback set_finger_filter(int);
+    callback select_rule(int);
+    callback add_gesture_rule(int, string);       // fingers, when_app
+    callback delete_selected_rule();
+    callback toggle_rule_enabled(int, bool);
+    callback update_rule_field(int, string, string);
+    callback global_setting_changed();
+
     callback toggle_dry_run(bool);
-    callback service_action(string);
     callback curve_param_changed();
     callback apply_feel_preset(string);
-    callback add_gesture_rule();
-    callback delete_selected_rule();
-    callback update_rule_field(int, string, string);
-    callback toggle_rule_enabled(int, bool);
     callback apply_with_guard();
     callback confirm_keep_config();
     callback revert_now();
-    callback refresh_targets();
     callback reload_from_disk();
-    callback quick_test_target(string);
+    callback refresh_targets();
+    callback service_action(string);              // activate | revert | check_update | update | uninstall | uninstall_purge
 
-    HorizontalLayout {
-        // ================= LEFT NAVIGATION RAIL =================
+    // Global window layout: Top header bar + Left nav rail + Workspace
+    VerticalLayout {
+        // Slim native header bar
         Rectangle {
-            width: 236px;
+            height: 52px;
             background: Theme.bg_rail;
-            border-width: 1px;
-            border-color: Theme.border_hairline;
+            Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border_subtle; }
 
-            VerticalLayout {
-                padding: 16px;
-                spacing: 14px;
+            HorizontalLayout {
+                padding-left: 18px;
+                padding-right: 18px;
+                spacing: 12px;
                 alignment: space-between;
 
-                VerticalLayout {
-                    spacing: 18px;
-
-                    // Brand mark
-                    VerticalLayout {
-                        spacing: 4px;
-                        HorizontalLayout {
-                            spacing: 8px;
-                            Rectangle {
-                                width: 10px;
-                                height: 22px;
-                                border-radius: 5px;
-                                background: @linear-gradient(180deg, Theme.cyan 0%, Theme.indigo 100%);
-                            }
-                            Text {
-                                text: "precislide";
-                                color: Theme.text_primary;
-                                font-size: 19px;
-                                font-weight: 800;
-                                letter-spacing: 0.6px;
-                            }
-                            Text {
-                                text: "STUDIO";
-                                color: Theme.cyan;
-                                font-size: 10px;
-                                font-weight: 800;
-                                vertical-alignment: center;
-                                letter-spacing: 1.2px;
-                            }
-                        }
-                        Text {
-                            text: "Zero-Lag Input Telemetry";
-                            color: Theme.text_muted;
-                            font-size: 11px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    // App glyph matching SVG icon
+                    Rectangle {
+                        width: 28px; height: 28px; y: (parent.height - self.height) / 2;
+                        border-radius: 7px;
+                        background: Theme.bg_well;
+                        border-width: 1px;
+                        border-color: Theme.border_strong;
+                        Path {
+                            width: 18px; height: 18px; x: 5px; y: 5px;
+                            viewbox-width: 24; viewbox-height: 24;
+                            stroke: Theme.accent; stroke-width: 2.2px;
+                            commands: "M 5 16 L 12 8 L 19 16";
                         }
                     }
-
-                    // Tabs
-                    VerticalLayout {
-                        spacing: 6px;
-                        NavTab {
-                            label: "Live Stage";
-                            badge: root.live_fingers > 0 ? root.live_fingers + "F" : "";
-                            active: root.active_tab == 0;
-                            clicked => { root.active_tab = 0; }
+                    Text {
+                        text: "precislide";
+                        color: Theme.text_primary;
+                        font-size: 15px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                    if root.daemon_connected: StatusBadge {
+                        y: (parent.height - self.height) / 2;
+                        label: "Active · " + (root.touchpad_count > 0 ? root.touchpad_name : "Ready");
+                        dot_color: Theme.green;
+                        fill_color: Theme.green_tint;
+                    }
+                    if !root.daemon_connected: HorizontalLayout {
+                        spacing: 8px;
+                        StatusBadge {
+                            y: (parent.height - self.height) / 2;
+                            label: "Engine Inactive";
+                            dot_color: Theme.amber;
+                            fill_color: Theme.amber_tint;
                         }
-                        NavTab {
-                            label: "Curve & Physics Lab";
-                            badge: root.curve_shape == "smoothstep" ? "C1" : root.curve_shape == "linear" ? "LIN" : "EXP";
-                            active: root.active_tab == 1;
-                            clicked => { root.active_tab = 1; }
-                        }
-                        NavTab {
-                            label: "Gesture Matrix";
-                            badge: root.gesture_rows.length + "";
-                            active: root.active_tab == 2;
-                            clicked => { root.active_tab = 2; }
-                        }
-                        NavTab {
-                            label: "Target Patchbay";
-                            badge: root.discovered_targets.length + "";
-                            active: root.active_tab == 3;
-                            clicked => { root.active_tab = 3; }
-                        }
-                        NavTab {
-                            label: "Doctor & Safety";
-                            badge: root.daemon_connected ? "OK" : "OFF";
-                            active: root.active_tab == 4;
-                            clicked => { root.active_tab = 4; }
+                        PillButton {
+                            y: (parent.height - self.height) / 2;
+                            compact: true;
+                            primary: true;
+                            label: "Start Engine";
+                            clicked => { root.service_action("activate"); }
                         }
                     }
                 }
 
-                // Bottom Telemetry Mini-Card
-                GlassCard {
-                    VerticalLayout {
-                        padding: 12px;
-                        spacing: 8px;
-                        StatusPill {
-                            label: root.daemon_connected ? ("Daemon v" + root.daemon_version) : "Daemon Offline";
-                            dot_color: root.daemon_connected ? Theme.emerald : Theme.amber;
-                            pill_bg: root.daemon_connected ? Theme.emerald_soft : Theme.amber_soft;
+                HorizontalLayout {
+                    spacing: 8px;
+                    if root.update_available: PillButton {
+                        y: (parent.height - self.height) / 2;
+                        compact: true;
+                        selected: true;
+                        label: "Update " + root.latest_version;
+                        clicked => { root.active_tab = 3; }
+                    }
+                    if root.snapshot_active: PillButton {
+                        y: (parent.height - self.height) / 2;
+                        label: "Revert";
+                        clicked => { root.service_action("revert"); }
+                    }
+                    if root.revert_countdown_sec == 0: PillButton {
+                        y: (parent.height - self.height) / 2;
+                        primary: true;
+                        label: "Apply Changes";
+                        clicked => { root.apply_with_guard(); }
+                    }
+                    if root.revert_countdown_sec > 0: HorizontalLayout {
+                        spacing: 6px;
+                        PillButton {
+                            y: (parent.height - self.height) / 2;
+                            primary: true;
+                            label: "Keep (" + root.revert_countdown_sec + "s)";
+                            clicked => { root.confirm_keep_config(); }
                         }
-                        Text {
-                            text: "Mode: " + root.daemon_mode + " · Audio: " + root.audio_backend;
-                            color: Theme.text_secondary;
-                            font-size: 11px;
-                        }
-                        Text {
-                            text: "Focus: " + (root.focus_app != "" ? root.focus_app : "Desktop");
-                            color: Theme.text_muted;
-                            font-size: 11px;
+                        PillButton {
+                            y: (parent.height - self.height) / 2;
+                            danger: true;
+                            label: "Undo";
+                            clicked => { root.revert_now(); }
                         }
                     }
                 }
             }
         }
 
-        // ================= MAIN STUDIO WORKSPACE =================
-        VerticalLayout {
-            padding: 18px;
-            spacing: 14px;
+        // Body: Left Navigation Rail + Active Page
+        HorizontalLayout {
+            vertical-stretch: 1;
 
-            // Top Action & 15s Safety Guard Header
-            GlassCard {
-                height: 54px;
-                HorizontalLayout {
-                    padding-left: 16px;
-                    padding-right: 14px;
+            Rectangle {
+                width: 204px;
+                background: Theme.bg_rail;
+                Rectangle { x: parent.width - 1px; width: 1px; background: Theme.border_subtle; }
+
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 4px;
                     alignment: space-between;
 
-                    HorizontalLayout {
-                        spacing: 12px;
-                        Text {
-                            text: root.active_tab == 0 ? "LIVE TOUCHPAD HOLOGRAM STAGE"
-                                : root.active_tab == 1 ? "VELOCITY CURVE & FEEL LABORATORY"
-                                : root.active_tab == 2 ? "MULTI-FINGER GESTURE MATRIX"
-                                : root.active_tab == 3 ? "AUDIO · VIDEO · MEDIA PATCHBAY"
-                                : "SYSTEM DOCTOR & SNAPSHOT GUARD";
-                            color: Theme.text_primary;
-                            font-size: 13px;
-                            font-weight: 800;
-                            letter-spacing: 0.9px;
-                            vertical-alignment: center;
+                    VerticalLayout {
+                        spacing: 4px;
+                        NavItem {
+                            label: "Gestures";
+                            active: root.active_tab == 0;
+                            clicked => { root.active_tab = 0; }
                         }
+                        NavItem {
+                            label: "Per-App Rules";
+                            active: root.active_tab == 1;
+                            clicked => { root.active_tab = 1; root.refresh_targets(); }
+                        }
+                        NavItem {
+                            label: "Live Touch Test";
+                            active: root.active_tab == 2;
+                            clicked => { root.active_tab = 2; }
+                        }
+                        NavItem {
+                            label: "System & Updates";
+                            active: root.active_tab == 3;
+                            clicked => { root.active_tab = 3; root.refresh_targets(); }
+                        }
+                    }
+
+                    VerticalLayout {
+                        spacing: 6px;
+                        Rectangle { height: 1px; background: Theme.border_subtle; }
                         Text {
                             text: root.status_banner;
-                            color: Theme.text_muted;
+                            color: Theme.text_secondary;
                             font-size: 11px;
-                            vertical-alignment: center;
+                            wrap: word-wrap;
                         }
-                    }
-
-                    HorizontalLayout {
-                        spacing: 8px;
-                        y: 11px;
-                        height: 32px;
-
-                        if root.revert_countdown_sec > 0: StudioButton {
-                            label: "Confirm Keep (" + root.revert_countdown_sec + "s)";
-                            primary: true;
-                            clicked => { root.confirm_keep_config(); }
-                        }
-                        if root.revert_countdown_sec > 0: StudioButton {
-                            label: "Revert Now";
-                            danger: true;
-                            clicked => { root.revert_now(); }
-                        }
-                        if root.revert_countdown_sec == 0: StudioButton {
-                            label: "Reload Disk";
-                            clicked => { root.reload_from_disk(); }
-                        }
-                        if root.revert_countdown_sec == 0: StudioButton {
-                            label: "Apply (15s Guard)";
-                            primary: true;
-                            clicked => { root.apply_with_guard(); }
+                        Text {
+                            text: root.daemon_version == "offline" ? "precislide-studio v0.6.0" : "daemon v" + root.daemon_version;
+                            color: Theme.text_muted;
+                            font-size: 10px;
                         }
                     }
                 }
             }
 
-            // ================= TAB 0: LIVE TOUCHPAD HOLOGRAM STAGE =================
-            if root.active_tab == 0: HorizontalLayout {
-                spacing: 14px;
+            // Main Workspace
+            Rectangle {
+                horizontal-stretch: 1;
+                background: Theme.bg_canvas;
 
-                // Proportional Touchpad Canvas
-                GlassCard {
-                    horizontal-stretch: 2.0;
-                    VerticalLayout {
-                        padding: 18px;
-                        spacing: 12px;
-
-                        HorizontalLayout {
-                            alignment: space-between;
-                            SectionTitle {
-                                title: "Physical Surface Telemetry";
-                                subtitle: Math.round(root.pad_w_mm) + " × " + Math.round(root.pad_h_mm) + " mm (" + root.touchpad_count + " sensor attached)";
-                            }
-                            TogglePill {
-                                label: "Dry-Run Sandbox";
-                                checked <=> root.dry_run;
-                                toggled(v) => { root.toggle_dry_run(v); }
-                            }
-                        }
-
-                        pad_well := Rectangle {
-                            background: Theme.bg_well;
-                            border-radius: 16px;
-                            border-width: 1px;
-                            border-color: root.live_active ? Theme.cyan : Theme.border_hairline;
-                            animate border-color { duration: 120ms; }
-
-                            // Subtle Edge & Corner Zone Guides
-                            Rectangle {
-                                x: parent.width * 0.08;
-                                y: parent.height * 0.10;
-                                width: parent.width * 0.84;
-                                height: parent.height * 0.80;
-                                border-radius: 8px;
-                                border-width: 1px;
-                                border-color: #1E293B88;
-                                background: transparent;
-                            }
-
-                            // Center Crosshair
-                            Rectangle {
-                                x: parent.width / 2;
-                                y: 12px;
-                                width: 1px;
-                                height: parent.height - 24px;
-                                background: #1E293B66;
-                            }
-                            Rectangle {
-                                x: 12px;
-                                y: parent.height / 2;
-                                width: parent.width - 24px;
-                                height: 1px;
-                                background: #1E293B66;
-                            }
-
-                            // Individual Finger Contacts (140Hz Slots)
-                            for pt in root.live_points: Rectangle {
-                                width: 42px;
-                                height: 42px;
-                                border-radius: 21px;
-                                x: Math.clamp(pt.x_norm * parent.width - 21px, 0px, parent.width - 42px);
-                                y: Math.clamp(pt.y_norm * parent.height - 21px, 0px, parent.height - 42px);
-                                background: #22D3EE26;
-                                border-width: 2px;
-                                border-color: Theme.cyan;
-
-                                Rectangle {
-                                    width: 10px;
-                                    height: 10px;
-                                    x: 16px;
-                                    y: 16px;
-                                    border-radius: 5px;
-                                    background: #F8FAFC;
-                                }
-                            }
-
-                            // Filtered/Active Centroid Beacon
-                            if root.live_fingers > 0: Rectangle {
-                                width: 18px;
-                                height: 18px;
-                                border-radius: 9px;
-                                x: Math.clamp(root.centroid_x * parent.width - 9px, 0px, parent.width - 18px);
-                                y: Math.clamp(root.centroid_y * parent.height - 9px, 0px, parent.height - 18px);
-                                background: Theme.indigo;
-                                border-width: 2px;
-                                border-color: #FFFFFF;
-                            }
-
-                            if root.live_fingers == 0 && root.daemon_connected: Text {
-                                text: "Place fingers on your touchpad to inspect live telemetry";
-                                color: Theme.text_muted;
-                                font-size: 12px;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
-                            if root.live_fingers == 0 && !root.daemon_connected: VerticalLayout {
-                                alignment: center;
-                                spacing: 10px;
-                                Text {
-                                    text: "precislided engine is currently inactive";
-                                    color: Theme.text_secondary;
-                                    font-size: 13px;
-                                    font-weight: 600;
-                                    horizontal-alignment: center;
-                                }
-                                HorizontalLayout {
-                                    alignment: center;
-                                    StudioButton {
-                                        label: "Activate precislide Engine";
-                                        primary: true;
-                                        clicked => { root.service_action("activate"); }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Right Real-Time Readouts
-                GlassCard {
-                    width: 310px;
-                    VerticalLayout {
-                        padding: 18px;
-                        spacing: 14px;
-
-                        SectionTitle {
-                            title: "Live Telemetry Gauges";
-                            subtitle: "Direct kernel evdev frame metrics";
-                        }
-
-                        // Target Output Meter
-                        Rectangle {
-                            height: 112px;
-                            border-radius: 12px;
-                            background: Theme.bg_well;
-                            border-width: 1px;
-                            border-color: Theme.border_hairline;
-
-                            VerticalLayout {
-                                padding: 14px;
-                                spacing: 8px;
-                                HorizontalLayout {
-                                    alignment: space-between;
-                                    Text {
-                                        text: root.live_active ? ("ACTIVE: " + root.live_target) : "IDLE";
-                                        color: root.live_active ? Theme.cyan : Theme.text_muted;
-                                        font-size: 11px;
-                                        font-weight: 800;
-                                    }
-                                    Text {
-                                        text: root.live_pct + "%";
-                                        color: Theme.text_primary;
-                                        font-size: 24px;
-                                        font-weight: 800;
-                                    }
-                                }
-                                Rectangle {
-                                    height: 8px;
-                                    border-radius: 4px;
-                                    background: #1E293B;
-                                    Rectangle {
-                                        x: 0px;
-                                        y: 0px;
-                                        height: 8px;
-                                        border-radius: 4px;
-                                        width: parent.width * Math.clamp(root.live_pct / 150.0, 0.0, 1.0);
-                                        background: @linear-gradient(90deg, Theme.cyan 0%, Theme.indigo 100%);
-                                    }
-                                }
-                                Text {
-                                    text: root.live_rule != "" ? ("Rule: " + root.live_rule) : "Waiting for gesture...";
-                                    color: Theme.text_secondary;
-                                    font-size: 11px;
-                                }
-                            }
-                        }
-
-                        // Velocity & Gain Metrics
-                        HorizontalLayout {
-                            spacing: 10px;
-                            Rectangle {
-                                height: 74px;
-                                border-radius: 12px;
-                                background: Theme.bg_well;
-                                border-width: 1px;
-                                border-color: Theme.border_hairline;
-                                VerticalLayout {
-                                    padding: 10px;
-                                    spacing: 4px;
-                                    Text { text: "VELOCITY"; color: Theme.text_muted; font-size: 10px; font-weight: 700; }
-                                    Text { text: (Math.round(root.live_vel * 100.0) / 100.0) + " u/s"; color: Theme.cyan; font-size: 18px; font-weight: 800; }
-                                }
-                            }
-                            Rectangle {
-                                height: 74px;
-                                border-radius: 12px;
-                                background: Theme.bg_well;
-                                border-width: 1px;
-                                border-color: Theme.border_hairline;
-                                VerticalLayout {
-                                    padding: 10px;
-                                    spacing: 4px;
-                                    Text { text: "CURVE GAIN"; color: Theme.text_muted; font-size: 10px; font-weight: 700; }
-                                    Text { text: (Math.round(root.live_gain * 100.0) / 100.0) + "×"; color: Theme.indigo; font-size: 18px; font-weight: 800; }
-                                }
-                            }
-                        }
-
-                        SectionTitle {
-                            title: "Quick Trigger Test";
-                            subtitle: "Simulate IPC datagrams live";
-                        }
-                        HorizontalLayout {
-                            spacing: 8px;
-                            StudioButton { label: "Test Ping"; clicked => { root.quick_test_target("ping"); } }
-                            StudioButton { label: "Reload"; clicked => { root.quick_test_target("reload"); } }
-                        }
-                    }
-                }
-            }
-
-            // ================= TAB 1: CURVE & PHYSICS LAB =================
-            if root.active_tab == 1: HorizontalLayout {
-                spacing: 14px;
-
-                GlassCard {
-                    horizontal-stretch: 1.6;
-                    VerticalLayout {
-                        padding: 18px;
-                        spacing: 14px;
-
-                        HorizontalLayout {
-                            alignment: space-between;
-                            SectionTitle {
-                                title: "Response Curve Blueprint";
-                                subtitle: "Maps slow micro-glide to single-flick range";
-                            }
-                            HorizontalLayout {
-                                spacing: 6px;
-                                StudioButton {
-                                    label: "OG Zero-Lag";
-                                    selected: root.filter_mode == "none" && root.curve_shape == "smoothstep" && root.audio_scale == "linear";
-                                    clicked => { root.apply_feel_preset("og"); }
-                                }
-                                StudioButton {
-                                    label: "macOS Silk";
-                                    clicked => { root.apply_feel_preset("macos"); }
-                                }
-                                StudioButton {
-                                    label: "Win11 Hybrid";
-                                    clicked => { root.apply_feel_preset("win11"); }
-                                }
-                                StudioButton {
-                                    label: "Studio Fine";
-                                    clicked => { root.apply_feel_preset("studio"); }
-                                }
-                            }
-                        }
-
-                        // GPU Spline Canvas (440x240 logical viewbox)
-                        Rectangle {
-                            background: Theme.bg_well;
-                            border-radius: 14px;
-                            border-width: 1px;
-                            border-color: Theme.border_hairline;
-
-                            // Subtle Gridlines
-                            Rectangle { x: 0px; y: parent.height * 0.25; width: parent.width; height: 1px; background: #1E293B66; }
-                            Rectangle { x: 0px; y: parent.height * 0.50; width: parent.width; height: 1px; background: #1E293B66; }
-                            Rectangle { x: 0px; y: parent.height * 0.75; width: parent.width; height: 1px; background: #1E293B66; }
-                            Rectangle { x: parent.width * 0.25; y: 0px; width: 1px; height: parent.height; background: #1E293B66; }
-                            Rectangle { x: parent.width * 0.50; y: 0px; width: 1px; height: parent.height; background: #1E293B66; }
-                            Rectangle { x: parent.width * 0.75; y: 0px; width: 1px; height: parent.height; background: #1E293B66; }
-
-                            Path {
-                                width: parent.width;
-                                height: parent.height;
-                                viewbox-width: 440;
-                                viewbox-height: 220;
-                                fill: #22D3EE1A;
-                                commands: root.curve_fill_svg;
-                            }
-                            Path {
-                                width: parent.width;
-                                height: parent.height;
-                                viewbox-width: 440;
-                                viewbox-height: 220;
-                                stroke: Theme.cyan;
-                                stroke-width: 3px;
-                                fill: transparent;
-                                commands: root.curve_stroke_svg;
-                            }
-
-                            // Live Velocity Pulse Marker along the curve
-                            Rectangle {
-                                width: 14px;
-                                height: 14px;
-                                border-radius: 7px;
-                                x: Math.clamp(root.marker_x_norm * parent.width - 7px, 0px, parent.width - 14px);
-                                y: Math.clamp(root.marker_y_norm * parent.height - 7px, 0px, parent.height - 14px);
-                                background: #FFFFFF;
-                                border-width: 3px;
-                                border-color: Theme.indigo;
-                            }
-
-                            Text { x: 10px; y: 8px; text: "High Gain (Single-Flick Speed)"; color: Theme.text_muted; font-size: 10px; }
-                            Text { x: 10px; y: parent.height - 20px; text: "Low Gain (1% Micro Precision) · X = Swipe Velocity"; color: Theme.text_muted; font-size: 10px; }
-                        }
-
-                        // Shape + Filter Selectors
-                        HorizontalLayout {
-                            spacing: 8px;
-                            StudioButton {
-                                label: "Shape: Smoothstep";
-                                selected: root.curve_shape == "smoothstep";
-                                clicked => { root.curve_shape = "smoothstep"; root.curve_param_changed(); }
-                            }
-                            StudioButton {
-                                label: "Shape: Linear";
-                                selected: root.curve_shape == "linear";
-                                clicked => { root.curve_shape = "linear"; root.curve_param_changed(); }
-                            }
-                            StudioButton {
-                                label: "Shape: Exponential";
-                                selected: root.curve_shape == "exponential";
-                                clicked => { root.curve_shape = "exponential"; root.curve_param_changed(); }
-                            }
-                            StudioButton {
-                                label: root.filter_mode == "none" ? "Filter: Zero-Lag (0ms)" : "Filter: One-Euro";
-                                selected: root.filter_mode == "none";
-                                clicked => {
-                                    root.filter_mode = (root.filter_mode == "none") ? "one_euro" : "none";
-                                    root.curve_param_changed();
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Tunable Parameters Column
-                GlassCard {
-                    width: 330px;
-                    VerticalLayout {
-                        padding: 18px;
-                        spacing: 12px;
-                        SectionTitle { title: "Tuning Controls"; subtitle: "Drag any parameter smoothly"; }
-
-                        NeonSlider {
-                            label: "Slow Knee (v_low)"; unit: "pad/s";
-                            min_val: 0.05; max_val: 1.00; value <=> root.v_low;
-                            changed => { root.curve_param_changed(); }
-                        }
-                        NeonSlider {
-                            label: "Fast Saturation (v_high)"; unit: "pad/s";
-                            min_val: 1.10; max_val: 5.00; value <=> root.v_high;
-                            changed => { root.curve_param_changed(); }
-                        }
-                        NeonSlider {
-                            label: "Min Precision Gain"; unit: "×";
-                            min_val: 0.20; max_val: 1.50; value <=> root.gain_min;
-                            changed => { root.curve_param_changed(); }
-                        }
-                        NeonSlider {
-                            label: "Max Flick Gain"; unit: "×";
-                            min_val: 1.50; max_val: 6.00; value <=> root.gain_max;
-                            changed => { root.curve_param_changed(); }
-                        }
-                        if root.curve_shape == "exponential": NeonSlider {
-                            label: "Exponent Power";
-                            min_val: 1.0; max_val: 4.0; value <=> root.exponent;
-                            changed => { root.curve_param_changed(); }
-                        }
-
-                        HorizontalLayout {
-                            spacing: 8px;
-                            StudioButton {
-                                label: "Audio: " + root.audio_scale;
-                                selected: root.audio_scale == "linear";
-                                clicked => {
-                                    root.audio_scale = (root.audio_scale == "linear") ? "perceptual" : "linear";
-                                    root.curve_param_changed();
-                                }
-                            }
-                            StudioButton {
-                                label: "Bright: " + root.bright_scale;
-                                selected: root.bright_scale == "linear";
-                                clicked => {
-                                    root.bright_scale = (root.bright_scale == "linear") ? "perceptual" : "linear";
-                                    root.curve_param_changed();
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // ================= TAB 2: GESTURE MATRIX & CUSTOMIZATION =================
-            if root.active_tab == 2: HorizontalLayout {
-                spacing: 14px;
-
-                GlassCard {
-                    horizontal-stretch: 1.5;
-                    VerticalLayout {
-                        padding: 16px;
-                        spacing: 10px;
-                        HorizontalLayout {
-                            alignment: space-between;
-                            SectionTitle {
-                                title: "Active Gesture Rules";
-                                subtitle: "Every (type, fingers, direction, zone) mapped cleanly";
-                            }
-                            HorizontalLayout {
-                                spacing: 8px;
-                                StudioButton { label: "+ Add Rule"; primary: true; clicked => { root.add_gesture_rule(); } }
-                                StudioButton { label: "Delete"; danger: true; clicked => { root.delete_selected_rule(); } }
-                            }
-                        }
-
-                        ScrollView {
-                            VerticalLayout {
-                                spacing: 8px;
-                                for row[idx] in root.gesture_rows: Rectangle {
-                                    height: 58px;
-                                    border-radius: 10px;
-                                    background: root.selected_rule == idx ? #22D3EE18 : Theme.bg_well;
-                                    border-width: 1px;
-                                    border-color: root.selected_rule == idx ? Theme.cyan : Theme.border_hairline;
-
-                                    HorizontalLayout {
-                                        padding-left: 12px;
-                                        padding-right: 12px;
-                                        alignment: space-between;
-
-                                        VerticalLayout {
-                                            alignment: center;
-                                            spacing: 3px;
-                                            Text {
-                                                text: row.fingers + "F " + row.gtype + " (" + row.direction + ")  ->  " + row.action + ":" + row.target;
-                                                color: row.enabled ? Theme.text_primary : Theme.text_muted;
-                                                font-size: 12px;
-                                                font-weight: 700;
-                                            }
-                                            Text {
-                                                text: "id=" + row.id + " · zone=" + row.zone + (row.when_app != "" ? (" · app=" + row.when_app) : "");
-                                                color: Theme.text_secondary;
-                                                font-size: 10px;
-                                            }
-                                        }
-                                        Text {
-                                            text: row.enabled ? "ON" : "OFF";
-                                            color: row.enabled ? Theme.emerald : Theme.text_muted;
-                                            font-size: 11px;
-                                            font-weight: 800;
-                                            vertical-alignment: center;
-                                        }
-                                    }
-
-                                    TouchArea {
-                                        mouse-cursor: pointer;
-                                        clicked => { root.selected_rule = idx; }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Selected Rule Inspector
-                GlassCard {
-                    width: 340px;
-                    VerticalLayout {
-                        padding: 16px;
-                        spacing: 10px;
-                        SectionTitle {
-                            title: "Rule Inspector";
-                            subtitle: root.selected_rule < root.gesture_rows.length ? ("Editing #" + (root.selected_rule + 1)) : "No rule selected";
-                        }
-
-                        if root.selected_rule < root.gesture_rows.length: VerticalLayout {
-                            spacing: 10px;
-
-                            TogglePill {
-                                label: "Rule Enabled";
-                                checked: root.gesture_rows[root.selected_rule].enabled;
-                                toggled(v) => { root.toggle_rule_enabled(root.selected_rule, v); }
-                            }
-
-                            Text { text: "FINGERS"; color: Theme.text_muted; font-size: 10px; font-weight: 700; }
-                            HorizontalLayout {
-                                spacing: 6px;
-                                for f in [2, 3, 4, 5]: StudioButton {
-                                    label: f + "F";
-                                    selected: root.gesture_rows[root.selected_rule].fingers == f;
-                                    clicked => { root.update_rule_field(root.selected_rule, "fingers", f + ""); }
-                                }
-                            }
-
-                            Text { text: "GESTURE TYPE"; color: Theme.text_muted; font-size: 10px; font-weight: 700; }
-                            HorizontalLayout {
-                                spacing: 6px;
-                                for t in ["swipe", "tap", "pinch", "rotate"]: StudioButton {
-                                    label: t;
-                                    selected: root.gesture_rows[root.selected_rule].gtype == t;
-                                    clicked => { root.update_rule_field(root.selected_rule, "type", t); }
-                                }
-                            }
-
-                            Text { text: "DIRECTION"; color: Theme.text_muted; font-size: 10px; font-weight: 700; }
-                            HorizontalLayout {
-                                spacing: 6px;
-                                for d in ["up_down", "left_right", "in_out", "any"]: StudioButton {
-                                    label: d;
-                                    selected: root.gesture_rows[root.selected_rule].direction == d;
-                                    clicked => { root.update_rule_field(root.selected_rule, "direction", d); }
-                                }
-                            }
-
-                            Text { text: "CUSTOM TARGET (Audio · Video · Media · Desktop)"; color: Theme.text_muted; font-size: 10px; font-weight: 700; }
-                            HorizontalLayout {
-                                spacing: 6px;
-                                StudioButton {
-                                    label: "Volume";
-                                    selected: root.gesture_rows[root.selected_rule].target == "vol";
-                                    clicked => { root.update_rule_field(root.selected_rule, "target", "vol"); }
-                                }
-                                StudioButton {
-                                    label: "App Vol";
-                                    selected: root.gesture_rows[root.selected_rule].target == "app_vol:focused";
-                                    clicked => { root.update_rule_field(root.selected_rule, "target", "app_vol:focused"); }
-                                }
-                                StudioButton {
-                                    label: "Mic";
-                                    selected: root.gesture_rows[root.selected_rule].target == "mic";
-                                    clicked => { root.update_rule_field(root.selected_rule, "target", "mic"); }
-                                }
-                            }
-                            HorizontalLayout {
-                                spacing: 6px;
-                                StudioButton {
-                                    label: "Bright";
-                                    selected: root.gesture_rows[root.selected_rule].target == "bright";
-                                    clicked => { root.update_rule_field(root.selected_rule, "target", "bright"); }
-                                }
-                                StudioButton {
-                                    label: "Ext Mon";
-                                    selected: root.gesture_rows[root.selected_rule].target == "bright_ext";
-                                    clicked => { root.update_rule_field(root.selected_rule, "target", "bright_ext"); }
-                                }
-                                StudioButton {
-                                    label: "Scrub";
-                                    selected: root.gesture_rows[root.selected_rule].target == "media_scrub";
-                                    clicked => { root.update_rule_field(root.selected_rule, "target", "media_scrub"); }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // ================= TAB 3: TARGET PATCHBAY =================
-            if root.active_tab == 3: GlassCard {
-                VerticalLayout {
+                // =========================================================================
+                // TAB 0: DAY-TO-DAY FINGER & GESTURE CUSTOMIZATION (DEFAULT LANDING VIEW)
+                // =========================================================================
+                if root.active_tab == 0: VerticalLayout {
                     padding: 18px;
-                    spacing: 14px;
-                    HorizontalLayout {
-                        alignment: space-between;
-                        SectionTitle {
-                            title: "Live Discovered Hardware, PipeWire Streams & Media";
-                            subtitle: "Real-time probe via precislide-ctl.sock";
-                        }
-                        StudioButton { label: "Rescan Targets"; primary: true; clicked => { root.refresh_targets(); } }
-                    }
+                    spacing: 12px;
 
-                    HorizontalLayout {
-                        spacing: 12px;
-                        Rectangle {
-                            height: 62px; border-radius: 10px; background: Theme.bg_well; border-width: 1px; border-color: Theme.border_hairline;
-                            VerticalLayout {
-                                padding: 10px; spacing: 2px;
-                                Text { text: "ACTIVE WINDOW FOCUS"; color: Theme.text_muted; font-size: 10px; font-weight: 700; }
-                                Text { text: root.focus_app != "" ? root.focus_app : "No compositor window reported"; color: Theme.cyan; font-size: 13px; font-weight: 700; }
-                            }
-                        }
-                        Rectangle {
-                            height: 62px; border-radius: 10px; background: Theme.bg_well; border-width: 1px; border-color: Theme.border_hairline;
-                            VerticalLayout {
-                                padding: 10px; spacing: 2px;
-                                Text { text: "MPRIS2 PLAYERS"; color: Theme.text_muted; font-size: 10px; font-weight: 700; }
-                                Text { text: root.mpris_players != "" ? root.mpris_players : "None running"; color: Theme.indigo; font-size: 13px; font-weight: 700; }
-                            }
-                        }
-                    }
-
-                    ScrollView {
+                    // Starter Presets + Quick Everyday Toggles strip
+                    SurfaceCard {
                         VerticalLayout {
-                            spacing: 8px;
-                            for tgt in root.discovered_targets: Rectangle {
-                                height: 54px;
-                                border-radius: 10px;
-                                background: Theme.bg_well;
-                                border-width: 1px;
-                                border-color: Theme.border_hairline;
+                            padding: 12px;
+                            spacing: 10px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                alignment: space-between;
                                 HorizontalLayout {
-                                    padding-left: 14px;
-                                    padding-right: 14px;
-                                    alignment: space-between;
-                                    VerticalLayout {
-                                        alignment: center; spacing: 2px;
-                                        Text { text: "[" + tgt.kind + "]  " + tgt.label; color: Theme.text_primary; font-size: 12px; font-weight: 700; }
-                                        Text { text: tgt.sub; color: Theme.text_secondary; font-size: 10px; }
-                                    }
+                                    spacing: 6px;
                                     Text {
-                                        text: tgt.pct >= 0 ? (tgt.pct + "%") : "READY";
-                                        color: Theme.emerald;
-                                        font-size: 13px;
-                                        font-weight: 800;
+                                        text: "Starter Preset:";
+                                        color: Theme.text_secondary;
+                                        font-size: 12px;
+                                        font-weight: 500;
                                         vertical-alignment: center;
                                     }
+                                    PillButton {
+                                        compact: true;
+                                        label: "Essentials";
+                                        selected: root.active_starter_preset == "essentials";
+                                        clicked => { root.active_starter_preset = "essentials"; root.apply_starter_preset("essentials"); }
+                                    }
+                                    PillButton {
+                                        compact: true;
+                                        label: "macOS Feel";
+                                        selected: root.active_starter_preset == "macos";
+                                        clicked => { root.active_starter_preset = "macos"; root.apply_starter_preset("macos"); }
+                                    }
+                                    PillButton {
+                                        compact: true;
+                                        label: "Media & Coding";
+                                        selected: root.active_starter_preset == "media_dev";
+                                        clicked => { root.active_starter_preset = "media_dev"; root.apply_starter_preset("media_dev"); }
+                                    }
+                                    PillButton {
+                                        compact: true;
+                                        label: "Minimal";
+                                        selected: root.active_starter_preset == "minimal";
+                                        clicked => { root.active_starter_preset = "minimal"; root.apply_starter_preset("minimal"); }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    spacing: 14px;
+                                    FlatSwitch {
+                                        label: "Natural Scroll";
+                                        checked <=> root.natural_scroll;
+                                        toggled => { root.global_setting_changed(); }
+                                    }
+                                    FlatSwitch {
+                                        label: "Edge Gestures";
+                                        checked <=> root.allow_edge_gestures;
+                                        toggled => { root.global_setting_changed(); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Finger Filter Segmented Bar
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: space-between;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            PillButton {
+                                compact: true;
+                                label: "All Fingers";
+                                selected: root.finger_filter == 0;
+                                clicked => { root.finger_filter = 0; root.set_finger_filter(0); }
+                            }
+                            PillButton {
+                                compact: true;
+                                label: "1F & Edges";
+                                selected: root.finger_filter == 1;
+                                clicked => { root.finger_filter = 1; root.set_finger_filter(1); }
+                            }
+                            PillButton {
+                                compact: true;
+                                label: "2 Fingers";
+                                selected: root.finger_filter == 2;
+                                clicked => { root.finger_filter = 2; root.set_finger_filter(2); }
+                            }
+                            PillButton {
+                                compact: true;
+                                label: "3 Fingers";
+                                selected: root.finger_filter == 3;
+                                clicked => { root.finger_filter = 3; root.set_finger_filter(3); }
+                            }
+                            PillButton {
+                                compact: true;
+                                label: "4 Fingers";
+                                selected: root.finger_filter == 4;
+                                clicked => { root.finger_filter = 4; root.set_finger_filter(4); }
+                            }
+                            PillButton {
+                                compact: true;
+                                label: "5 Fingers";
+                                selected: root.finger_filter == 5;
+                                clicked => { root.finger_filter = 5; root.set_finger_filter(5); }
+                            }
+                        }
+
+                        PillButton {
+                            compact: true;
+                            primary: true;
+                            label: "+ Add Gesture";
+                            clicked => {
+                                root.add_gesture_rule(root.finger_filter > 0 ? root.finger_filter : 3, "");
+                            }
+                        }
+                    }
+
+                    // Split Master-Detail: Gesture List + Binding Inspector
+                    HorizontalLayout {
+                        vertical-stretch: 1;
+                        spacing: 14px;
+
+                        // Left List of Rules
+                        SurfaceCard {
+                            horizontal-stretch: 1;
+                            ScrollView {
+                                VerticalLayout {
+                                    padding: 10px;
+                                    spacing: 6px;
+                                    alignment: start;
+
+                                    if root.gesture_rows.length == 0: Text {
+                                        text: "No gestures configured for this finger group yet. Click '+ Add Gesture' above.";
+                                        color: Theme.text_muted;
+                                        font-size: 12px;
+                                    }
+
+                                    for row in root.gesture_rows: SurfaceCard {
+                                        height: 58px;
+                                        selected: root.selected_rule == row.orig_idx;
+
+                                        TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => { root.select_rule(row.orig_idx); }
+                                        }
+
+                                        HorizontalLayout {
+                                            padding-left: 10px;
+                                            padding-right: 12px;
+                                            spacing: 10px;
+                                            alignment: space-between;
+
+                                            HorizontalLayout {
+                                                spacing: 10px;
+                                                GestureGlyph {
+                                                    y: (parent.height - self.height) / 2;
+                                                    gtype: row.gtype;
+                                                    direction: row.direction;
+                                                    fingers: row.fingers;
+                                                }
+                                                VerticalLayout {
+                                                    alignment: center;
+                                                    spacing: 2px;
+                                                    Text {
+                                                        text: row.fingers + "F · " + row.gtype + " · " + (row.zone != "full" ? row.zone : row.direction);
+                                                        color: Theme.text_primary;
+                                                        font-size: 13px;
+                                                        font-weight: 600;
+                                                    }
+                                                    Text {
+                                                        text: row.action_summary + (row.when_app != "" ? " · only in " + row.when_app : "");
+                                                        color: Theme.text_secondary;
+                                                        font-size: 11px;
+                                                    }
+                                                }
+                                            }
+
+                                            FlatSwitch {
+                                                y: (parent.height - self.height) / 2;
+                                                checked: row.enabled;
+                                                toggled(v) => { root.toggle_rule_enabled(row.orig_idx, v); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Right Binding Inspector
+                        SurfaceCard {
+                            width: 348px;
+                            ScrollView {
+                                VerticalLayout {
+                                    padding: 14px;
+                                    spacing: 12px;
+                                    alignment: start;
+
+                                    TrackpadDiagram {
+                                        fingers: root.sel_fingers;
+                                        gtype: root.sel_gtype;
+                                        direction: root.sel_direction;
+                                        zone: root.sel_zone;
+                                    }
+
+                                    // 1. Trigger (Fingers + Gesture Type + Direction + Pad Zone)
+                                    VerticalLayout {
+                                        spacing: 6px;
+                                        HorizontalLayout {
+                                            alignment: space-between;
+                                            Text { text: "Trigger"; color: Theme.text_primary; font-size: 13px; font-weight: 600; }
+                                            PillButton {
+                                                compact: true;
+                                                danger: true;
+                                                label: "Delete Rule";
+                                                clicked => { root.delete_selected_rule(); }
+                                            }
+                                        }
+
+                                        HorizontalLayout {
+                                            spacing: 4px;
+                                            for fc in [1, 2, 3, 4, 5]: PillButton {
+                                                compact: true;
+                                                label: fc + "F";
+                                                selected: root.sel_fingers == fc;
+                                                clicked => { root.update_rule_field(root.selected_rule, "fingers", fc); }
+                                            }
+                                        }
+
+                                        Text { text: "Gesture Motion"; color: Theme.text_secondary; font-size: 11px; }
+                                        HorizontalLayout {
+                                            spacing: 4px;
+                                            for gt in ["swipe", "tap", "double_tap", "hold"]: PillButton {
+                                                compact: true;
+                                                label: gt == "double_tap" ? "2x Tap" : gt;
+                                                selected: root.sel_gtype == gt;
+                                                clicked => { root.update_rule_field(root.selected_rule, "type", gt); }
+                                            }
+                                        }
+                                        HorizontalLayout {
+                                            spacing: 4px;
+                                            for gt in ["tap_hold", "pinch", "rotate", "click"]: PillButton {
+                                                compact: true;
+                                                label: gt == "tap_hold" ? "Tap+Hold" : gt;
+                                                selected: root.sel_gtype == gt;
+                                                clicked => { root.update_rule_field(root.selected_rule, "type", gt); }
+                                            }
+                                        }
+
+                                        if root.sel_gtype == "swipe" || root.sel_gtype == "pinch" || root.sel_gtype == "rotate": VerticalLayout {
+                                            spacing: 4px;
+                                            Text { text: "Direction"; color: Theme.text_secondary; font-size: 11px; }
+                                            HorizontalLayout {
+                                                spacing: 4px;
+                                                for d in ["up_down", "left_right", "up", "down"]: PillButton {
+                                                    compact: true;
+                                                    label: d == "up_down" ? "Up/Down" : d == "left_right" ? "Left/Right" : d;
+                                                    selected: root.sel_direction == d;
+                                                    clicked => { root.update_rule_field(root.selected_rule, "direction", d); }
+                                                }
+                                            }
+                                            HorizontalLayout {
+                                                spacing: 4px;
+                                                for d in ["left", "right", "in_out", "cw_ccw", "any"]: PillButton {
+                                                    compact: true;
+                                                    label: d == "in_out" ? "Pinch" : d == "cw_ccw" ? "Rotate" : d;
+                                                    selected: root.sel_direction == d;
+                                                    clicked => { root.update_rule_field(root.selected_rule, "direction", d); }
+                                                }
+                                            }
+                                        }
+
+                                        Text { text: "Touchpad Area"; color: Theme.text_secondary; font-size: 11px; }
+                                        HorizontalLayout {
+                                            spacing: 4px;
+                                            for z in ["full", "left_edge", "right_edge", "top_edge"]: PillButton {
+                                                compact: true;
+                                                label: z == "full" ? "Full Pad" : z == "left_edge" ? "Left Edge" : z == "right_edge" ? "Right Edge" : "Top Edge";
+                                                selected: root.sel_zone == z;
+                                                clicked => { root.update_rule_field(root.selected_rule, "zone", z); }
+                                            }
+                                        }
+                                    }
+
+                                    Rectangle { height: 1px; background: Theme.border_subtle; }
+
+                                    // 2. Everyday Action Selector
+                                    VerticalLayout {
+                                        spacing: 6px;
+                                        Text { text: "Action"; color: Theme.text_primary; font-size: 13px; font-weight: 600; }
+                                        HorizontalLayout {
+                                            spacing: 4px;
+                                            for ak in ["slider", "key", "mpris", "mouse_btn", "exec"]: PillButton {
+                                                compact: true;
+                                                label: ak == "slider" ? "Slider"
+                                                     : ak == "key" ? "Shortcut"
+                                                     : ak == "mpris" ? "Media"
+                                                     : ak == "mouse_btn" ? "Mouse"
+                                                     : "Command";
+                                                selected: root.sel_action == ak;
+                                                clicked => { root.update_rule_field(root.selected_rule, "action", ak); }
+                                            }
+                                        }
+
+                                        // Slider Targets
+                                        if root.sel_action == "slider": VerticalLayout {
+                                            spacing: 4px;
+                                            HorizontalLayout {
+                                                spacing: 4px;
+                                                for tg in ["vol", "bright", "app_vol:focused", "mic"]: PillButton {
+                                                    compact: true;
+                                                    label: tg == "vol" ? "Volume" : tg == "bright" ? "Brightness" : tg == "app_vol:focused" ? "App Vol" : "Mic";
+                                                    selected: root.sel_target == tg;
+                                                    clicked => { root.update_rule_field(root.selected_rule, "target", tg); }
+                                                }
+                                            }
+                                            HorizontalLayout {
+                                                spacing: 4px;
+                                                for tg in ["bright_ext", "kbd_bright", "media_scrub", "zoom"]: PillButton {
+                                                    compact: true;
+                                                    label: tg == "bright_ext" ? "Monitor" : tg == "kbd_bright" ? "Kbd Light" : tg == "media_scrub" ? "Seek Media" : "Zoom";
+                                                    selected: root.sel_target == tg;
+                                                    clicked => { root.update_rule_field(root.selected_rule, "target", tg); }
+                                                }
+                                            }
+                                        }
+
+                                        // Keyboard Shortcut Recorder & Daily Chips
+                                        if root.sel_action == "key": VerticalLayout {
+                                            spacing: 6px;
+                                            FocusScope {
+                                                height: 36px;
+                                                key-pressed(ev) => {
+                                                    if (root.recording_shortcut && !ev.repeat) {
+                                                        // Forward raw modifier flags + text cleanly using structured format
+                                                        if (ev.text != "") {
+                                                            root.recording_shortcut = false;
+                                                            root.update_rule_field(
+                                                                root.selected_rule,
+                                                                "record_key",
+                                                                (ev.modifiers.control ? "CTRL+" : "") +
+                                                                (ev.modifiers.alt ? "ALT+" : "") +
+                                                                (ev.modifiers.shift ? "SHIFT+" : "") +
+                                                                (ev.modifiers.meta ? "SUPER+" : "") +
+                                                                ev.text
+                                                            );
+                                                        }
+                                                    }
+                                                    accept
+                                                }
+                                                PillButton {
+                                                    width: parent.width;
+                                                    height: 34px;
+                                                    selected: root.recording_shortcut;
+                                                    label: root.recording_shortcut
+                                                         ? "Press key combination now..."
+                                                         : (root.sel_keys_csv != "" ? root.sel_keys_csv + "  (click to record)" : "Record Keyboard Shortcut...");
+                                                    clicked => {
+                                                        root.recording_shortcut = !root.recording_shortcut;
+                                                        parent.focus();
+                                                    }
+                                                }
+                                            }
+                                            Text { text: "Quick Shortcuts"; color: Theme.text_secondary; font-size: 11px; }
+                                            HorizontalLayout {
+                                                spacing: 4px;
+                                                PillButton { compact: true; label: "Prev WS"; clicked => { root.update_rule_field(root.selected_rule, "keys_csv", "CTRL+ALT+LEFT"); } }
+                                                PillButton { compact: true; label: "Next WS"; clicked => { root.update_rule_field(root.selected_rule, "keys_csv", "CTRL+ALT+RIGHT"); } }
+                                                PillButton { compact: true; label: "Overview"; clicked => { root.update_rule_field(root.selected_rule, "keys_csv", "SUPER"); } }
+                                            }
+                                            HorizontalLayout {
+                                                spacing: 4px;
+                                                PillButton { compact: true; label: "Back"; clicked => { root.update_rule_field(root.selected_rule, "keys_csv", "ALT+LEFT"); } }
+                                                PillButton { compact: true; label: "Forward"; clicked => { root.update_rule_field(root.selected_rule, "keys_csv", "ALT+RIGHT"); } }
+                                                PillButton { compact: true; label: "Next Tab"; clicked => { root.update_rule_field(root.selected_rule, "keys_csv", "CTRL+TAB"); } }
+                                                PillButton { compact: true; label: "Close"; clicked => { root.update_rule_field(root.selected_rule, "keys_csv", "ALT+F4"); } }
+                                            }
+                                        }
+
+                                        // Media Transport
+                                        if root.sel_action == "mpris": HorizontalLayout {
+                                            spacing: 4px;
+                                            for m in ["PlayPause", "Next", "Previous", "Stop"]: PillButton {
+                                                compact: true;
+                                                label: m;
+                                                selected: root.sel_target == m;
+                                                clicked => { root.update_rule_field(root.selected_rule, "target", m); }
+                                            }
+                                        }
+
+                                        // Mouse Button
+                                        if root.sel_action == "mouse_btn": HorizontalLayout {
+                                            spacing: 4px;
+                                            for mb in ["BTN_MIDDLE", "BTN_SIDE", "BTN_EXTRA", "BTN_RIGHT"]: PillButton {
+                                                compact: true;
+                                                label: mb == "BTN_MIDDLE" ? "Middle" : mb == "BTN_SIDE" ? "Back" : mb == "BTN_EXTRA" ? "Forward" : "Right";
+                                                selected: root.sel_target == mb;
+                                                clicked => { root.update_rule_field(root.selected_rule, "target", mb); }
+                                            }
+                                        }
+
+                                        // Shell Command
+                                        if root.sel_action == "exec": LineEdit {
+                                            text: root.sel_target;
+                                            placeholder-text: "e.g. grim -g \"$(slurp)\" - | wl-copy";
+                                            edited(val) => { root.update_rule_field(root.selected_rule, "target", val); }
+                                        }
+
+                                        Rectangle { height: 1px; background: Theme.border_subtle; }
+
+                                        FlatSwitch {
+                                            label: "Reverse Direction";
+                                            checked: root.sel_invert;
+                                            toggled(v) => { root.update_rule_field(root.selected_rule, "invert", v ? "true" : "false"); }
+                                        }
+                                        FlatSwitch {
+                                            label: "Hide On-Screen Popup (OSD)";
+                                            checked: root.sel_osd_silent;
+                                            toggled(v) => { root.update_rule_field(root.selected_rule, "osd_silent", v ? "true" : "false"); }
+                                        }
+                                        Text { text: "Restrict to App (optional)"; color: Theme.text_secondary; font-size: 11px; }
+                                        LineEdit {
+                                            text: root.sel_when_app;
+                                            placeholder-text: "Any app (or e.g. firefox|vlc|code)";
+                                            edited(val) => { root.update_rule_field(root.selected_rule, "when_app", val); }
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            // ================= TAB 4: DOCTOR & SAFETY =================
-            if root.active_tab == 4: GlassCard {
-                VerticalLayout {
+                // =========================================================================
+                // TAB 1: PER-APP RULES (FOCUSED WINDOW + AUDIO APPS + QUICK OVERRIDES)
+                // =========================================================================
+                if root.active_tab == 1: VerticalLayout {
                     padding: 18px;
-                    spacing: 14px;
-                    SectionTitle {
-                        title: "Linux Compatibility & Performance Doctor";
-                        subtitle: "Subsystem probes & coexistence policy";
-                    }
+                    spacing: 12px;
 
-                    HorizontalLayout {
-                        spacing: 10px;
-                        StatusPill {
-                            label: "Touchpads: " + root.touchpad_count;
-                            dot_color: root.touchpad_count > 0 ? Theme.emerald : Theme.crimson;
-                            pill_bg: root.touchpad_count > 0 ? Theme.emerald_soft : Theme.crimson_soft;
-                        }
-                        StatusPill {
-                            label: "/dev/uinput: " + (root.uinput_ready > 0 ? "Writable" : "Needs udev");
-                            dot_color: root.uinput_ready > 0 ? Theme.emerald : Theme.amber;
-                            pill_bg: root.uinput_ready > 0 ? Theme.emerald_soft : Theme.amber_soft;
-                        }
-                        StatusPill {
-                            label: "Peers: " + root.peer_count + (root.peer_count > 0 ? " (Hybrid Safe)" : " (Standalone)");
-                            dot_color: Theme.cyan;
-                            pill_bg: Theme.cyan_soft;
-                        }
-                    }
-
-                    Rectangle {
-                        border-radius: 12px;
-                        background: Theme.bg_well;
-                        border-width: 1px;
-                        border-color: Theme.border_hairline;
-                        VerticalLayout {
-                            padding: 14px;
-                            spacing: 8px;
-                            Text { text: "Engine Operation Mode"; color: Theme.text_secondary; font-size: 11px; font-weight: 700; }
-                            HorizontalLayout {
-                                spacing: 8px;
-                                for m in ["auto", "standalone", "hybrid", "ipc_only"]: StudioButton {
-                                    label: m;
-                                    selected: root.engine_mode == m;
-                                    clicked => { root.engine_mode = m; root.curve_param_changed(); }
-                                }
-                            }
-                            TogglePill {
-                                label: "Rearm Only After Full Finger Lift (Zero Self-Collision)";
-                                checked <=> root.rearm_after_zero;
-                            }
-                        }
-                    }
-
-                    Rectangle {
-                        border-radius: 12px;
-                        background: Theme.bg_well;
-                        border-width: 1px;
-                        border-color: Theme.border_hairline;
+                    SurfaceCard {
                         VerticalLayout {
                             padding: 14px;
                             spacing: 10px;
                             HorizontalLayout {
                                 alignment: space-between;
-                                Text { text: "Engine Service & Lossless Revert"; color: Theme.text_secondary; font-size: 11px; font-weight: 700; }
-                                Text {
-                                    text: root.snapshot_active ? "Lossless snapshot saved" : "Standalone / No snapshot";
-                                    color: root.snapshot_active ? Theme.emerald : Theme.text_muted;
-                                    font-size: 11px;
+                                VerticalLayout {
+                                    spacing: 2px;
+                                    Text { text: "Per-App Gesture Overrides"; color: Theme.text_primary; font-size: 16px; font-weight: 600; }
+                                    Text {
+                                        text: "Currently Focused App: " + (root.focus_app != "" ? root.focus_app : "Waiting for window switch...");
+                                        color: Theme.text_secondary;
+                                        font-size: 12px;
+                                    }
+                                }
+                                PillButton {
+                                    compact: true;
+                                    label: "Refresh Apps";
+                                    clicked => { root.refresh_targets(); }
                                 }
                             }
                             HorizontalLayout {
-                                spacing: 8px;
-                                StudioButton {
-                                    label: root.daemon_connected ? "Restart precislided" : "Activate precislide Engine";
-                                    primary: true;
-                                    clicked => { root.service_action("activate"); }
+                                spacing: 6px;
+                                Text { text: "Quick Add Rule for:"; color: Theme.text_secondary; font-size: 12px; vertical-alignment: center; }
+                                for ap in ["firefox", "chromium", "code", "vlc", "kitty"]: PillButton {
+                                    compact: true;
+                                    label: "+ " + ap;
+                                    clicked => {
+                                        root.add_gesture_rule(3, ap);
+                                        root.active_tab = 0;
+                                    }
                                 }
-                                if root.snapshot_active: StudioButton {
-                                    label: "1-Click Revert to Previous Setup";
-                                    danger: true;
-                                    clicked => { root.service_action("revert"); }
+                                if root.focus_app != "": PillButton {
+                                    compact: true;
+                                    primary: true;
+                                    label: "+ Active (" + root.focus_app + ")";
+                                    clicked => {
+                                        root.add_gesture_rule(3, root.focus_app);
+                                        root.active_tab = 0;
+                                    }
                                 }
                             }
                         }
                     }
 
-                    Text {
-                        text: "Active Backends -> Audio: " + root.audio_backend
-                            + " | Panel Bright: " + root.bright_backend
-                            + " | External DDC: " + root.bright_ext_backend
-                            + " | Kbd LED: " + root.kbd_backend
-                            + " | OSD: " + root.osd_backend;
-                        color: Theme.text_secondary;
-                        font-size: 12px;
+                    SurfaceCard {
+                        vertical-stretch: 1;
+                        ScrollView {
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 8px;
+                                alignment: start;
+
+                                Text { text: "Detected Audio Streams, Monitors & Devices"; color: Theme.text_primary; font-size: 13px; font-weight: 600; }
+                                if root.discovered_targets.length == 0: Text {
+                                    text: "Start or connect to the daemon to discover active monitors, audio streams, and touchpads.";
+                                    color: Theme.text_muted;
+                                    font-size: 12px;
+                                }
+                                for chip in root.discovered_targets: SurfaceCard {
+                                    height: 48px;
+                                    HorizontalLayout {
+                                        padding-left: 12px;
+                                        padding-right: 12px;
+                                        alignment: space-between;
+                                        HorizontalLayout {
+                                            spacing: 10px;
+                                            PillButton { compact: true; selected: true; label: chip.kind; y: (parent.height - self.height) / 2; }
+                                            VerticalLayout {
+                                                alignment: center;
+                                                Text { text: chip.label; color: Theme.text_primary; font-size: 12px; font-weight: 600; }
+                                                Text { text: chip.sub; color: Theme.text_muted; font-size: 11px; }
+                                            }
+                                        }
+                                        if chip.pct >= 0: Text {
+                                            text: chip.pct + "%";
+                                            color: Theme.accent;
+                                            font-size: 13px;
+                                            font-weight: 600;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // =========================================================================
+                // TAB 2: LIVE TOUCHPAD TESTER & DRY-RUN SANDBOX
+                // =========================================================================
+                if root.active_tab == 2: VerticalLayout {
+                    padding: 18px;
+                    spacing: 14px;
+
+                    HorizontalLayout {
+                        alignment: space-between;
+                        VerticalLayout {
+                            spacing: 2px;
+                            Text { text: "Live Touch Tester"; color: Theme.text_primary; font-size: 16px; font-weight: 600; }
+                            Text { text: "Inspect multi-finger placement cleanly; turn on Dry-Run to test without changing volume or sending keys."; color: Theme.text_secondary; font-size: 12px; }
+                        }
+                        FlatSwitch {
+                            label: "Dry-Run Sandbox";
+                            checked <=> root.dry_run;
+                            toggled(v) => { root.toggle_dry_run(v); }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        vertical-stretch: 1;
+                        spacing: 14px;
+
+                        SurfaceCard {
+                            horizontal-stretch: 1;
+                            Rectangle {
+                                x: 24px; y: 24px;
+                                width: parent.width - 48px;
+                                height: parent.height - 48px;
+                                border-radius: 14px;
+                                background: #16181E;
+                                border-width: 1px;
+                                border-color: root.live_active ? Theme.accent_border : Theme.border_strong;
+
+                                // Touch contact points streamed from daemon
+                                for pt in root.live_points: Rectangle {
+                                    width: 30px; height: 30px; border-radius: 15px;
+                                    x: clamp(pt.x_norm * parent.width - 15px, 4px, parent.width - 34px);
+                                    y: clamp(pt.y_norm * parent.height - 15px, 4px, parent.height - 34px);
+                                    background: Theme.accent_tint;
+                                    border-width: 2px;
+                                    border-color: Theme.accent;
+                                }
+
+                                if root.live_fingers > 0: Rectangle {
+                                    width: 12px; height: 12px; border-radius: 6px;
+                                    x: clamp(root.centroid_x * parent.width - 6px, 0px, parent.width - 12px);
+                                    y: clamp(root.centroid_y * parent.height - 6px, 0px, parent.height - 12px);
+                                    background: #FFFFFF;
+                                }
+
+                                Text {
+                                    x: 16px; y: 14px;
+                                    text: root.live_fingers > 0 ? root.live_fingers + " fingers touching" : "Touch trackpad to inspect live coordinates";
+                                    color: Theme.text_secondary;
+                                    font-size: 12px;
+                                }
+                            }
+                        }
+
+                        SurfaceCard {
+                            width: 260px;
+                            VerticalLayout {
+                                padding: 16px;
+                                spacing: 12px;
+                                alignment: start;
+                                Text { text: "Recognized Gesture"; color: Theme.text_secondary; font-size: 11px; }
+                                Text { text: root.live_rule; color: Theme.text_primary; font-size: 16px; font-weight: 600; wrap: word-wrap; }
+                                Rectangle { height: 1px; background: Theme.border_subtle; }
+                                Text { text: "Target & Output"; color: Theme.text_secondary; font-size: 11px; }
+                                Text { text: root.live_target + " · " + root.live_pct + "%"; color: Theme.accent; font-size: 18px; font-weight: 700; }
+                                Text { text: "MPRIS Active: " + (root.mpris_players != "" ? root.mpris_players : "none"); color: Theme.text_muted; font-size: 11px; wrap: word-wrap; }
+                            }
+                        }
+                    }
+                }
+
+                // =========================================================================
+                // TAB 3: SYSTEM, UPDATES, UNINSTALL & LAST-RESORT CALIBRATION
+                // =========================================================================
+                if root.active_tab == 3: ScrollView {
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 14px;
+                        alignment: start;
+
+                        // App Install / Self-Update / Revert / Uninstall Card
+                        SurfaceCard {
+                            VerticalLayout {
+                                padding: 16px;
+                                spacing: 12px;
+                                Text { text: "App Lifecycle, Updates & Clean Removal"; color: Theme.text_primary; font-size: 15px; font-weight: 600; }
+                                Text {
+                                    text: root.update_available
+                                        ? "New release " + root.latest_version + " is ready (verified via SHA256SUMS, preserves config)."
+                                        : "Current daemon: " + root.daemon_version + " · Manage system install, updates, or safe removal cleanly.";
+                                    color: Theme.text_secondary;
+                                    font-size: 12px;
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    PillButton {
+                                        label: "Check for Updates";
+                                        clicked => { root.service_action("check_update"); }
+                                    }
+                                    if root.update_available: PillButton {
+                                        primary: true;
+                                        label: "Install Update (" + root.latest_version + ")";
+                                        clicked => { root.service_action("update"); }
+                                    }
+                                    PillButton {
+                                        label: "Install / Restart Service";
+                                        clicked => { root.service_action("activate"); }
+                                    }
+                                    if root.snapshot_active: PillButton {
+                                        label: "Revert to Previous Setup";
+                                        clicked => { root.service_action("revert"); }
+                                    }
+                                    PillButton {
+                                        danger: true;
+                                        label: "Uninstall";
+                                        clicked => { root.confirm_uninstall_open = !root.confirm_uninstall_open; }
+                                    }
+                                }
+
+                                if root.confirm_uninstall_open: HorizontalLayout {
+                                    spacing: 8px;
+                                    PillButton {
+                                        danger: true;
+                                        compact: true;
+                                        label: "Confirm Clean Uninstall (Keep Config)";
+                                        clicked => { root.confirm_uninstall_open = false; root.service_action("uninstall"); }
+                                    }
+                                    PillButton {
+                                        danger: true;
+                                        compact: true;
+                                        label: "Uninstall & Purge Everything";
+                                        clicked => { root.confirm_uninstall_open = false; root.service_action("uninstall_purge"); }
+                                    }
+                                }
+                            }
+                        }
+
+                        // System Health & Protection Switches
+                        SurfaceCard {
+                            VerticalLayout {
+                                padding: 16px;
+                                spacing: 10px;
+                                Text { text: "Hardware Health & Safety"; color: Theme.text_primary; font-size: 15px; font-weight: 600; }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    StatusBadge {
+                                        label: root.touchpad_count + " Touchpad(s)";
+                                        dot_color: root.touchpad_count > 0 ? Theme.green : Theme.red;
+                                        fill_color: root.touchpad_count > 0 ? Theme.green_tint : Theme.red_tint;
+                                    }
+                                    StatusBadge {
+                                        label: root.uinput_ready != 0 ? "uinput OK" : "uinput blocked (check udev)";
+                                        dot_color: root.uinput_ready != 0 ? Theme.green : Theme.amber;
+                                        fill_color: root.uinput_ready != 0 ? Theme.green_tint : Theme.amber_tint;
+                                    }
+                                    StatusBadge {
+                                        label: root.peer_count == 0 ? "No daemon conflicts" : root.peer_count + " peer conflict";
+                                        dot_color: root.peer_count == 0 ? Theme.green : Theme.amber;
+                                        fill_color: root.peer_count == 0 ? Theme.green_tint : Theme.amber_tint;
+                                    }
+                                }
+                                Text {
+                                    text: "Backends — Audio: " + root.audio_backend + " · Brightness: " + root.bright_backend + " · External: " + root.bright_ext_backend + " · OSD: " + root.osd_backend;
+                                    color: Theme.text_secondary;
+                                    font-size: 12px;
+                                }
+                                FlatSwitch {
+                                    label: "Allow Two-Finger Gestures (Tap / Pinch / Rotate / Swipe)";
+                                    checked <=> root.allow_two_finger;
+                                    toggled => { root.global_setting_changed(); }
+                                }
+                                FlatSwitch {
+                                    label: "Ignore Touchpad Gestures While Screen Is Locked";
+                                    checked <=> root.ignore_when_locked;
+                                    toggled => { root.global_setting_changed(); }
+                                }
+                                FlatSwitch {
+                                    label: "Rearm Only After Lifting All Fingers";
+                                    checked <=> root.rearm_after_zero;
+                                    toggled => { root.global_setting_changed(); }
+                                }
+                            }
+                        }
+
+                        // Last-Resort Hardware Curve Calibration (Closed by default!)
+                        SurfaceCard {
+                            VerticalLayout {
+                                padding: 16px;
+                                spacing: 10px;
+                                HorizontalLayout {
+                                    alignment: space-between;
+                                    VerticalLayout {
+                                        spacing: 2px;
+                                        Text { text: "Last Resort: Hardware Curve Calibration"; color: Theme.text_primary; font-size: 14px; font-weight: 600; }
+                                        Text { text: "Hidden for normal use — open only if volume/brightness swipe speed needs manual hardware tuning."; color: Theme.text_muted; font-size: 11px; }
+                                    }
+                                    PillButton {
+                                        compact: true;
+                                        label: root.calibration_expanded ? "Hide Calibration" : "Open Calibration";
+                                        clicked => { root.calibration_expanded = !root.calibration_expanded; }
+                                    }
+                                }
+
+                                if root.calibration_expanded: VerticalLayout {
+                                    spacing: 10px;
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        for p in ["og", "macos", "win11", "studio"]: PillButton {
+                                            compact: true;
+                                            label: p == "og" ? "Standard" : p == "macos" ? "Gentle" : p == "win11" ? "Fast" : "Exponential";
+                                            clicked => { root.apply_feel_preset(p); }
+                                        }
+                                        PillButton {
+                                            compact: true;
+                                            selected: root.filter_mode == "one_euro";
+                                            label: root.filter_mode == "one_euro" ? "Jitter Filter: One-Euro" : "Jitter Filter: Off";
+                                            clicked => {
+                                                root.filter_mode = root.filter_mode == "none" ? "one_euro" : "none";
+                                                root.curve_param_changed();
+                                            }
+                                        }
+                                    }
+
+                                    // Compact curve preview + sliders side-by-side
+                                    HorizontalLayout {
+                                        spacing: 14px;
+                                        Rectangle {
+                                            width: 280px;
+                                            height: 150px;
+                                            border-radius: 8px;
+                                            background: Theme.bg_well;
+                                            border-width: 1px;
+                                            border-color: Theme.border_subtle;
+                                            Path {
+                                                width: parent.width - 24px;
+                                                height: parent.height - 24px;
+                                                x: 12px; y: 12px;
+                                                viewbox-width: 440; viewbox-height: 220;
+                                                fill: Theme.accent_tint;
+                                                commands: root.curve_fill_svg;
+                                            }
+                                            Path {
+                                                width: parent.width - 24px;
+                                                height: parent.height - 24px;
+                                                x: 12px; y: 12px;
+                                                viewbox-width: 440; viewbox-height: 220;
+                                                stroke: Theme.accent;
+                                                stroke-width: 2.5px;
+                                                commands: root.curve_stroke_svg;
+                                            }
+                                        }
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            spacing: 8px;
+                                            CalibrationSlider {
+                                                label: "Slow-Motion Speed";
+                                                value <=> root.gain_min; min_val: 0.20; max_val: 1.50;
+                                                changed => { root.curve_param_changed(); }
+                                            }
+                                            CalibrationSlider {
+                                                label: "Fast-Swipe Speed";
+                                                value <=> root.gain_max; min_val: 1.50; max_val: 6.00;
+                                                changed => { root.curve_param_changed(); }
+                                            }
+                                            CalibrationSlider {
+                                                label: "Ramp Start Threshold";
+                                                unit: "px/s";
+                                                value <=> root.v_low; min_val: 0.05; max_val: 1.00;
+                                                changed => { root.curve_param_changed(); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

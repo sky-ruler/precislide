@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Unified user-friendly entrypoint for precislide (`precislide`, `precislide doctor`, `precislide revert`, etc.)
+# Unified user-friendly entrypoint for precislide (`precislide`, `precislide update`, `precislide uninstall`, etc.)
 BINDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+export PRECISLIDE_PREFIX="${PRECISLIDE_PREFIX:-$(cd "${BINDIR}/.." && pwd)}"
 
 PREFIX_ARGS=()
 while [[ $# -gt 0 ]]; do
@@ -23,9 +24,13 @@ done
 
 case "${1:-}" in
     ""|gui|studio)
+        if [[ ! -x "${BINDIR}/precislide-studio" ]]; then
+            echo "precislide-studio binary is not installed in ${BINDIR}. Run 'precislide update' or 'make install-studio'." >&2
+            exit 1
+        fi
         exec "${BINDIR}/precislide-studio"
         ;;
-    install|revert)
+    install|update|revert|uninstall)
         exec "${BINDIR}/precislide-setup" "$@"
         ;;
     status|targets|ping|reload|explain|profile|start|stop)
@@ -44,13 +49,15 @@ case "${1:-}" in
 precislide — Universal Precision Touchpad Engine & Studio
 
 Usage:
-  precislide               Launch precislide Studio (GPU configuration & telemetry UI)
-  precislide status        Query running daemon status JSON
-  precislide targets       List live discovered PipeWire streams, monitors & MPRIS players
-  precislide doctor        Inspect touchpad permissions, uinput, backends & peer conflicts
-  precislide reload        Reload ~/.config/precislide/config.toml cleanly
-  precislide install       Snapshot existing setup, install & enable daemon + Studio
-  precislide revert        One-click revert back to pre-precislide configuration
+  precislide                       Launch precislide Studio (touchpad gesture configuration UI)
+  precislide install               Snapshot prior setup, install & enable daemon + Studio
+  precislide update [--check]      Check for or install verified updates cleanly
+  precislide revert                One-click revert back to pre-precislide configuration
+  precislide uninstall [--purge]   Cleanly remove precislide binaries, units, and desktop files
+  precislide status                Query running daemon status JSON
+  precislide targets               List live discovered audio streams, monitors & touchpads
+  precislide doctor                Inspect touchpad permissions, uinput, backends & peer conflicts
+  precislide reload                Reload ~/.config/precislide/config.toml cleanly
 EOF
         ;;
     *)

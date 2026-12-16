@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.sky_ruler.precislide</id>
+  <name>precislide</name>
+  <developer id="io.github.sky_ruler">
+    <name>sky-ruler</name>
+  </developer>
+  <summary>Precision multi-finger touchpad gestures and hardware sliders for Linux</summary>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <description>
+    <p>
+      precislide turns any Linux laptop touchpad into a responsive multi-finger
+      gesture engine with sub-millisecond evdev capture and an intuitive customization studio.
+    </p>
+    <p>
+      Configure 1-to-5 finger swipes, taps, multi-taps, hold-and-drag gestures, pinches,
+      rotations, and edge slides to control master or per-app volume, display and monitor
+      brightness, workspace switches, keyboard shortcuts, and custom shell commands—with
+      zero-friction rollback to your prior setup.
+    </p>
+  </description>
+  <launchable type="desktop-id">precislide-studio.desktop</launchable>
+  <url type="homepage">https://github.com/sky-ruler/precislide</url>
+  <url type="bugtracker">https://github.com/sky-ruler/precislide/issues</url>
+  <url type="vcs-browser">https://github.com/sky-ruler/precislide</url>
+  <provides>
+    <binary>precislide</binary>
+    <binary>precislided</binary>
+    <binary>precislide-ctl</binary>
+    <binary>precislide-studio</binary>
+  </provides>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="0.6.0" date="2026-12-17">
+      <description>
+        <p>Redesigned everyday gesture studio, full hold+slide and tap_hold support, KDE/GNOME window focus matching, self-update, and clean uninstall.</p>
+      </description>
+    </release>
+    <release version="0.5.1" date="2026-12-17" />
+    <release version="0.5.0" date="2026-12-17" />
+  </releases>
+</component>

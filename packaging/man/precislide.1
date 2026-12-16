@@ -1,0 +1,45 @@
+.TH PRECISLIDE 1 "December 2026" "precislide 0.6.0" "User Commands"
+.SH NAME
+precislide \- Configure, manage, update, and launch precislide touchpad gestures
+.SH SYNOPSIS
+.B precislide
+[\fIGLOBAL_OPTIONS\fR] [\fICOMMAND\fR] [\fIARGS\fR]
+.SH DESCRIPTION
+.B precislide
+is the unified launcher and lifecycle utility for the precislide touchpad gesture daemon and the \fBprecislide-studio\fR desktop configuration application.
+Running \fBprecislide\fR with no command opens \fBprecislide-studio\fR.
+.SH COMMANDS
+.TP
+.B studio\fR, \fBgui
+Launch \fBprecislide-studio\fR.
+.TP
+.B install\fR [\fB\-\-prefix \fIDIR\fR]
+Snapshot existing gesture configurations and install/enable \fBprecislide\fR binaries, desktop assets, and systemd user service.
+.TP
+.B update\fR [\fB\-\-check\fR]
+Check for or install the latest verified GitHub release (verifies SHA256 checksums atomically and rolls back automatically if health check fails).
+.TP
+.B revert
+Restore the exact pre-precislide desktop setup saved during installation.
+.TP
+.B uninstall\fR [\fB\-\-purge\fR]
+Cleanly stop/disable the daemon and remove installed binaries, desktop files, icons, completions, and manpages. Pass \fB\-\-purge\fR to also remove user configuration and state directories.
+.TP
+.B status\fR, \fBtargets\fR, \fBping\fR, \fBreload\fR, \fBexplain\fR
+Query or control the running daemon over IPC.
+.TP
+.B doctor\fR, \fBprobe\fR, \fBlist-devices\fR, \fBvalidate
+Inspect touchpad hardware permissions, active backends, and configuration validity.
+.SH GLOBAL OPTIONS
+.TP
+.BR \-s ", " \-\-socket " " \fIPATH\fR
+Override the daemon UNIX socket path.
+.TP
+.BR \-c ", " \-\-config " " \fIPATH\fR
+Specify an alternate TOML configuration path.
+.TP
+.BR \-d ", " \-\-device " " \fIPATH\fR
+Pin a specific \fI/dev/input/event*\fR touchpad node.
+.SH SEE ALSO
+.BR precislided (8),
+.BR precislide.toml (5)

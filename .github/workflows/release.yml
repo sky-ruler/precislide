@@ -1,0 +1,70 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-ubuntu-deb-studio:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: studio
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libdbus-1-dev libpipewire-0.3-dev libpulse-dev libasound2-dev libudev-dev libevdev-dev libddcutil-dev libwayland-dev libxkbcommon-dev libfontconfig1-dev libfreetype6-dev libgl-dev libegl-dev libx11-dev libxcb-shape0-dev libxcb-xfixes0-dev pkg-config dpkg-dev
+      - name: Build daemon, Studio & .deb package
+        env:
+          RUSTFLAGS: "-D warnings"
+        run: |
+          make all studio
+          bash scripts/package-deb.sh
+          cp studio/target/release/precislide-studio dist/precislide-studio-linux-x86_64
+          tar -czf dist/precislide-linux-x86_64.tar.gz -C build precislided precislide-ctl
+      - uses: actions/upload-artifact@v6
+        with:
+          name: release-deb-and-binaries
+          path: dist/*
+
+  build-fedora-rpm:
+    runs-on: ubuntu-latest
+    container:
+      image: quay.io/fedora/fedora:latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install RPM build dependencies
+        run: dnf install -y gcc make pkgconf-pkg-config rpm-build dbus-devel pipewire-devel pulseaudio-libs-devel alsa-lib-devel systemd-devel libevdev-devel libddcutil-devel
+      - name: Build .rpm package
+        run: bash scripts/package-rpm.sh
+      - uses: actions/upload-artifact@v6
+        with:
+          name: release-rpm
+          path: dist/*.rpm
+
+  publish-release:
+    needs: [ build-ubuntu-deb-studio, build-fedora-rpm ]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Generate SHA256SUMS
+        run: |
+          cd artifacts
+          sha256sum * > SHA256SUMS
+          cat SHA256SUMS
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          files: |
+            artifacts/*
+          generate_release_notes: true

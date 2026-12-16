@@ -1,12 +1,14 @@
 #!/sbin/openrc-run
 
 name="precislided"
-description="precislide precision touchpad slider daemon"
-command="/usr/local/bin/precislided"
+description="precislide precision touchpad gesture daemon"
+command="${PRECISLIDE_BIN:-/usr/bin/precislided}"
+command_args="${PRECISLIDE_ARGS:-}"
+command_user="${PRECISLIDE_USER:-}"
 command_background=true
-pidfile="/run/${RC_SVCNAME}.pid"
+pidfile="/run/user/$(id -u "${PRECISLIDE_USER:-root}")/${RC_SVCNAME}.pid"
 
 depend() {
     need localmount
-    after dbus udev
+    after dbus udev elogind
 }

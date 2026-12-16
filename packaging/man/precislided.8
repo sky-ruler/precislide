@@ -1,0 +1,47 @@
+.TH PRECISLIDED 8 "December 2026" "precislide 0.6.0" "System Administration"
+.SH NAME
+precislided \- Sub-millisecond evdev multi-finger touchpad gesture daemon
+.SH SYNOPSIS
+.B precislided
+[\fIOPTIONS\fR]
+.SH DESCRIPTION
+.B precislided
+monitors Linux multi-touch evdev slots in user space, evaluates 1-to-5 finger swipes, taps, multi-taps, holds, tap-holds, pinches, rotations, and pad edge zones, and drives continuous volume, brightness, keyboard backlight, scroll, zoom, media scrub, mouse button, or shortcut actions.
+.SH OPTIONS
+.TP
+.BR \-c ", " \-\-config " " \fIPATH\fR
+Load configuration from \fIPATH\fR instead of \fI$XDG_CONFIG_HOME/precislide/config.toml\fR.
+.TP
+.BR \-d ", " \-\-device " " \fIPATH\fR
+Attach only to the given \fI/dev/input/event*\fR device.
+.TP
+.BR \-s ", " \-\-socket " " \fIPATH\fR
+Bind the datagram IPC socket at \fIPATH\fR (companion stream socket uses \fB\-ctl.sock\fR).
+.TP
+.BR \-\-list\-devices
+Enumerate discovered touchpads with physical dimensions and quit.
+.TP
+.BR \-\-probe
+Test touchpad access, uinput permissions, and audio/brightness/OSD backends.
+.TP
+.BR \-\-validate
+Validate configuration syntax and detect rule collisions.
+.TP
+.BR \-\-doctor
+Check system dependencies, competing gesture daemons, and permissions.
+.TP
+.BR \-\-monitor
+Print live multi-touch frames and gesture classifications to stdout.
+.TP
+.BR \-\-bench " " \fIFRAMES\fR
+Run synthetic hot-loop latency benchmark across \fIFRAMES\fR samples.
+.SH SIGNALS
+.TP
+.B SIGHUP
+Transactionally reload configuration without dropping active device handles.
+.TP
+.B SIGINT\fR, \fBSIGTERM
+Release any held virtual uinput keys cleanly and shut down.
+.SH SEE ALSO
+.BR precislide (1),
+.BR precislide.toml (5)

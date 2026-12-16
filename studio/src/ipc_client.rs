@@ -1,7 +1,7 @@
 use serde::Deserialize;
 use std::env;
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::{UnixDatagram, UnixStream};
+use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
@@ -144,28 +144,20 @@ pub enum StudioCmd {
     Reload,
 }
 
+fn current_uid() -> u32 {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata("/proc/self")
+        .map(|m| m.uid())
+        .unwrap_or(1000)
+}
+
 pub fn stream_socket_path() -> PathBuf {
     if let Ok(rt) = env::var("XDG_RUNTIME_DIR") {
         if !rt.is_empty() {
             return PathBuf::from(rt).join("precislide-ctl.sock");
         }
     }
-    PathBuf::from("/tmp/precislide-1000-ctl.sock")
-}
-
-pub fn dgram_socket_path() -> PathBuf {
-    if let Ok(rt) = env::var("XDG_RUNTIME_DIR") {
-        if !rt.is_empty() {
-            return PathBuf::from(rt).join("precislide.sock");
-        }
-    }
-    PathBuf::from("/tmp/precislide-1000.sock")
-}
-
-pub fn send_dgram(msg: &str) {
-    if let Ok(sock) = UnixDatagram::unbound() {
-        let _ = sock.send_to(msg.as_bytes(), dgram_socket_path());
-    }
+    PathBuf::from(format!("/tmp/precislide-{}-ctl.sock", current_uid()))
 }
 
 pub fn spawn_ipc_worker() -> (Sender<StudioCmd>, Receiver<DaemonEvent>) {
@@ -222,7 +214,8 @@ pub fn spawn_ipc_worker() -> (Sender<StudioCmd>, Receiver<DaemonEvent>) {
                             Ok(_) => {
                                 let trimmed = line.trim();
                                 if trimmed.contains("\"op\":\"frame\"") {
-                                    if let Ok(fr) = serde_json::from_str::<TelemetryFrame>(trimmed) {
+                                    if let Ok(fr) = serde_json::from_str::<TelemetryFrame>(trimmed)
+                                    {
                                         let _ = ev_tx.send(DaemonEvent::Frame(fr));
                                     }
                                 } else if trimmed.contains("\"op\":\"hello\"") {
@@ -237,8 +230,9 @@ pub fn spawn_ipc_worker() -> (Sender<StudioCmd>, Receiver<DaemonEvent>) {
                                     let _ = ev_tx.send(DaemonEvent::Reloaded);
                                 }
                             }
-                            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock
-                                || e.kind() == std::io::ErrorKind::TimedOut =>
+                            Err(e)
+                                if e.kind() == std::io::ErrorKind::WouldBlock
+                                    || e.kind() == std::io::ErrorKind::TimedOut =>
                             {
                                 continue;
                             }

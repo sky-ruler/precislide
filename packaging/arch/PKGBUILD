@@ -1,29 +1,30 @@
 # Maintainer: sky-ruler <skyruler3281@gmail.com>
 pkgname=precislide
-pkgver=0.5.1
+pkgver=0.6.0
 pkgrel=1
-pkgdesc="Windows Precision Touchpad & macOS-grade continuous velocity-accelerated sliders for Linux"
+pkgdesc="Universal Linux multi-finger touchpad gestures, continuous hardware sliders, and configuration studio"
 arch=('x86_64' 'aarch64')
 url="https://github.com/sky-ruler/precislide"
 license=('MIT')
-depends=('glibc' 'dbus' 'pipewire' 'libpulse' 'alsa-lib' 'systemd-libs' 'libevdev' 'ddcutil')
-makedepends=('gcc' 'make' 'pkgconf')
+depends=('glibc' 'dbus' 'pipewire' 'libpulse' 'alsa-lib' 'systemd-libs' 'libevdev' 'ddcutil' 'libxkbcommon' 'fontconfig' 'freetype2' 'libglvnd')
+makedepends=('gcc' 'make' 'pkgconf' 'cargo' 'wayland' 'mesa')
+optdepends=('ddcutil: external monitor brightness control' 'pipewire: per-app audio sliders')
 source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")
 sha256sums=('SKIP')
 
 build() {
   cd "${srcdir}/${pkgname}-${pkgver}"
-  make PREFIX=/usr
+  make PREFIX=/usr all studio
 }
 
 check() {
   cd "${srcdir}/${pkgname}-${pkgver}"
-  make test
+  make test studio-test
 }
 
 package() {
   cd "${srcdir}/${pkgname}-${pkgver}"
-  make PREFIX=/usr DESTDIR="${pkgdir}" install
+  make PREFIX=/usr DESTDIR="${pkgdir}" install-all
   make UDEV_RULES_DIR=/usr/lib/udev/rules.d DESTDIR="${pkgdir}" install-udev
   install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
 }

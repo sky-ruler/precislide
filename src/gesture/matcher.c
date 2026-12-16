@@ -91,8 +91,13 @@ static int rule_eligible(const PrecislideConfig *cfg, const PsTouchpadDevice *tp
         return 0;
     }
     if (r->fingers != fingers) return 0;
-    if (fingers == 1 && !cfg->allow_cursor_passthrough) return 0;
-    if (fingers == 2 && !cfg->allow_two_finger) return 0;
+    int zone_edge_or_corner = (r->zone != PS_ZONE_FULL && r->zone != PS_ZONE_CENTER);
+    if (fingers == 1 && !cfg->allow_cursor_passthrough && !(cfg->allow_edge_gestures && zone_edge_or_corner)) {
+        return 0;
+    }
+    if (fingers == 2 && !cfg->allow_two_finger && !(cfg->allow_edge_gestures && zone_edge_or_corner)) {
+        return 0;
+    }
     if (!zone_matches(r->zone, zone)) return 0;
 
     uint32_t need_mods = keys_to_modmask(r->modifiers, r->modifier_count);

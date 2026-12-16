@@ -1,0 +1,42 @@
+#compdef precislide
+
+_precislide() {
+  local -a subcmds
+  subcmds=(
+    'studio:Launch precislide Studio configuration GUI'
+    'install:Snapshot prior setup and install precislide cleanly'
+    'update:Check for or install verified updates from GitHub Releases'
+    'revert:Restore pre-precislide baseline configuration'
+    'uninstall:Remove precislide binaries, unit files, icons, and desktop entries'
+    'status:Show live daemon JSON status'
+    'targets:Probe live audio streams, monitors, and touchpads'
+    'ping:Check daemon IPC responsiveness'
+    'reload:Reload config.toml live via IPC'
+    'explain:Show last matched gesture rule decision'
+    'profile:Switch active profile'
+    'doctor:Inspect device permissions and system backends'
+    'probe:Run live hardware and backend probe'
+    'list-devices:List discovered touchpad devices'
+    'validate:Validate config syntax and check collisions'
+    'start:Start precislided user service'
+    'stop:Stop precislided user service'
+    'version:Print precislide version'
+  )
+
+  _arguments -C \
+    '(-s --socket)'{-s,--socket}'[Override daemon UNIX socket]:socket:_files' \
+    '(-c --config)'{-c,--config}'[Alternate config.toml path]:config:_files' \
+    '(-d --device)'{-d,--device}'[Pin touchpad /dev/input/event*]:device:_files' \
+    '(-h --help)'{-h,--help}'[Show help]' \
+    '(-v --version)'{-v,--version}'[Print version]' \
+    '1:command:->cmds' \
+    '*::arg:->args'
+
+  case $state in
+    cmds)
+      _describe -t commands 'precislide command' subcmds
+      ;;
+  esac
+}
+
+_precislide "$@"

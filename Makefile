@@ -105,7 +105,7 @@ TEST_BINS := \
 	$(BUILD_DIR)/test_input \
 	$(BUILD_DIR)/test_ipc_v2
 
-.PHONY: all test bench e2e studio studio-test install install-studio install-udev uninstall clean
+.PHONY: all test bench e2e studio studio-test install install-studio install-all install-udev uninstall clean
 
 all: $(DAEMON_BIN) $(CTL_BIN)
 
@@ -160,13 +160,26 @@ install-studio: studio
 	install -m 0755 $(STUDIO_BIN) $(DESTDIR)$(BINDIR)/precislide-studio
 	install -m 0644 packaging/xdg/precislide-studio.desktop $(DESTDIR)$(PREFIX)/share/applications/precislide-studio.desktop
 
+install-all: install install-studio
+
 install: all
 	install -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(DATADIR) $(DESTDIR)$(SYSTEMD_USER_DIR)
+	install -d $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps $(DESTDIR)$(PREFIX)/share/metainfo
+	install -d $(DESTDIR)$(PREFIX)/share/man/man1 $(DESTDIR)$(PREFIX)/share/man/man5 $(DESTDIR)$(PREFIX)/share/man/man8
+	install -d $(DESTDIR)$(PREFIX)/share/bash-completion/completions $(DESTDIR)$(PREFIX)/share/zsh/site-functions $(DESTDIR)$(PREFIX)/share/fish/vendor_completions.d
 	install -m 0755 $(DAEMON_BIN) $(DESTDIR)$(BINDIR)/precislided
 	install -m 0755 $(CTL_BIN) $(DESTDIR)$(BINDIR)/precislide-ctl
 	install -m 0755 scripts/precislide-setup.sh $(DESTDIR)$(BINDIR)/precislide-setup
 	install -m 0755 scripts/precislide-cli.sh $(DESTDIR)$(BINDIR)/precislide
 	install -m 0644 presets/config.toml.example $(DESTDIR)$(DATADIR)/config.toml.example
+	install -m 0644 packaging/xdg/io.github.sky_ruler.precislide.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/io.github.sky_ruler.precislide.svg
+	install -m 0644 packaging/xdg/io.github.sky_ruler.precislide.metainfo.xml $(DESTDIR)$(PREFIX)/share/metainfo/io.github.sky_ruler.precislide.metainfo.xml
+	install -m 0644 packaging/man/precislide.1 $(DESTDIR)$(PREFIX)/share/man/man1/precislide.1
+	install -m 0644 packaging/man/precislide.toml.5 $(DESTDIR)$(PREFIX)/share/man/man5/precislide.toml.5
+	install -m 0644 packaging/man/precislided.8 $(DESTDIR)$(PREFIX)/share/man/man8/precislided.8
+	install -m 0644 packaging/completions/precislide.bash $(DESTDIR)$(PREFIX)/share/bash-completion/completions/precislide
+	install -m 0644 packaging/completions/_precislide $(DESTDIR)$(PREFIX)/share/zsh/site-functions/_precislide
+	install -m 0644 packaging/completions/precislide.fish $(DESTDIR)$(PREFIX)/share/fish/vendor_completions.d/precislide.fish
 	sed 's|@BINDIR@|$(BINDIR)|g' packaging/systemd/precislided.service > $(BUILD_DIR)/precislided.service
 	install -m 0644 $(BUILD_DIR)/precislided.service $(DESTDIR)$(SYSTEMD_USER_DIR)/precislided.service
 
@@ -178,6 +191,10 @@ uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/precislide $(DESTDIR)$(BINDIR)/precislided $(DESTDIR)$(BINDIR)/precislide-ctl $(DESTDIR)$(BINDIR)/precislide-setup $(DESTDIR)$(BINDIR)/precislide-studio
 	rm -f $(DESTDIR)$(SYSTEMD_USER_DIR)/precislided.service
 	rm -f $(DESTDIR)$(PREFIX)/share/applications/precislide-studio.desktop
+	rm -f $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/io.github.sky_ruler.precislide.svg
+	rm -f $(DESTDIR)$(PREFIX)/share/metainfo/io.github.sky_ruler.precislide.metainfo.xml
+	rm -f $(DESTDIR)$(PREFIX)/share/man/man1/precislide.1 $(DESTDIR)$(PREFIX)/share/man/man5/precislide.toml.5 $(DESTDIR)$(PREFIX)/share/man/man8/precislided.8
+	rm -f $(DESTDIR)$(PREFIX)/share/bash-completion/completions/precislide $(DESTDIR)$(PREFIX)/share/zsh/site-functions/_precislide $(DESTDIR)$(PREFIX)/share/fish/vendor_completions.d/precislide.fish
 	rm -rf $(DESTDIR)$(DATADIR)
 
 clean:

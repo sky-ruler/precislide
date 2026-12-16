@@ -1,6 +1,6 @@
 #[derive(Clone, Debug)]
 pub struct CurveParams {
-    pub shape: String,     // smoothstep | linear | exponential
+    pub shape: String,      // smoothstep | linear | exponential
     pub units_mode: String, // auto | pad | mm
     pub ref_span_mm: f64,
     pub v_low: f64,
@@ -8,7 +8,7 @@ pub struct CurveParams {
     pub gain_min: f64,
     pub gain_max: f64,
     pub exponent: f64,
-    pub filter: String,    // none | one_euro
+    pub filter: String, // none | one_euro
     pub audio_scale: String,
     pub bright_scale: String,
 }

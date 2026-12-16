@@ -202,6 +202,10 @@ static int slider_begin(DaemonState *st, PsTargetKind target, const char *custom
         if (!st->bright_kbd || st->bright_kbd->fetch(st->bright_kbd, &cur) != 0) return -1;
     } else if (target == PS_TARGET_MEDIA_SCRUB) {
         cur = 50.0;
+    } else if (target == PS_TARGET_ZOOM) {
+        cur = 50.0;
+        min_p = 0.0;
+        max_p = 100.0;
     } else if (target == PS_TARGET_PIPE || target == PS_TARGET_UNIX) {
         cur = 50.0;
         if (custom_path) snprintf(st->custom_path, sizeof(st->custom_path), "%s", custom_path);
@@ -353,6 +357,19 @@ static void slider_apply_delta(DaemonState *st, double norm_d, double dt_sec,
             ps_worker_submit(st->worker, WORKER_JOB_MPRIS_SEEK, seek_ms);
         }
         st->last_sent_int = q_pct;
+    } else if (st->target_kind == PS_TARGET_ZOOM) {
+        int steps = q_pct - st->last_sent_int;
+        if (steps != 0) {
+            if (!st->dry_run && st->actions) {
+                uint16_t combo[2] = {KEY_LEFTCTRL, (steps > 0) ? KEY_EQUAL : KEY_MINUS};
+                int nrep = (steps > 0) ? steps : -steps;
+                if (nrep > 6) nrep = 6;
+                for (int i = 0; i < nrep; i++) {
+                    ps_actions_press_combo(st->actions, combo, 2);
+                }
+            }
+            st->last_sent_int = q_pct;
+        }
     } else if (st->target_kind == PS_TARGET_PIPE || st->target_kind == PS_TARGET_UNIX) {
         double v01 = (st->max_pct > st->min_pct)
                      ? (st->target_pct - st->min_pct) / (st->max_pct - st->min_pct)
@@ -377,7 +394,7 @@ static void execute_gesture_output(DaemonState *st, const PsGestureOutput *ev, l
     const PsGestureRule *r = ev->rule;
     switch (ev->kind) {
     case PS_GEV_SLIDER_START:
-        if (r) slider_begin(st, r->target_kind, r->target_str, r, t_now);
+        if (r && r->action == PS_ACTION_SLIDER) slider_begin(st, r->target_kind, r->target_str, r, t_now);
         break;
     case PS_GEV_SLIDER_DELTA:
         slider_apply_delta(st, ev->norm_d, ev->dt_sec, t_now, 0);
@@ -406,6 +423,14 @@ static void execute_gesture_output(DaemonState *st, const PsGestureOutput *ev, l
         if (r) {
             if (r->action == PS_ACTION_KEY && r->key_count > 0) {
                 ps_actions_press_combo(st->actions, r->keys, r->key_count);
+            } else if (r->action == PS_ACTION_MOUSE_BTN) {
+                uint16_t btn = BTN_MIDDLE;
+                if (r->key_count > 0) btn = r->keys[0];
+                else if (r->target_str[0]) {
+                    uint16_t parsed = ps_actions_parse_key(r->target_str);
+                    if (parsed) btn = parsed;
+                }
+                ps_actions_press_combo(st->actions, &btn, 1);
             } else if (r->action == PS_ACTION_MPRIS) {
                 ps_actions_mpris(r->target_str);
             } else if (r->action == PS_ACTION_EXEC) {
@@ -911,10 +936,11 @@ int main(int argc, char **argv) {
 
         long long t_now = ps_now_ms();
         /* Only query D-Bus session lock state while idle so swipes never stall 40ms mid-frame. */
-        if (cfg.ignore_when_locked && !monitor_only && !st.active &&
-            ge.state == PS_GSTATE_IDLE && (t_now - last_lock_check_ms) > 1000) {
+        if (!monitor_only && !st.active && ge.state == PS_GSTATE_IDLE &&
+            (t_now - last_lock_check_ms) > 1000) {
             last_lock_check_ms = t_now;
-            rctx.session_locked = ps_ctx_is_session_locked();
+            if (cfg.ignore_when_locked) rctx.session_locked = ps_ctx_is_session_locked();
+            ps_ctx_refresh_power_lid(&rctx.power_mode, &rctx.lid_closed);
         }
         rctx.mod_mask = im.mod_mask;
         rctx.last_typing_ms = im.last_typing_ms;

@@ -50,10 +50,14 @@ test -x "${PREFIX}/bin/precislided"
 test -x "${PREFIX}/bin/precislide-ctl"
 test -x "${PREFIX}/bin/precislide-setup"
 test -f "${XDG_DATA_HOME}/applications/precislide-revert.desktop"
+test -f "${PREFIX}/share/icons/hicolor/scalable/apps/io.github.sky_ruler.precislide.svg"
+test -f "${PREFIX}/share/metainfo/io.github.sky_ruler.precislide.metainfo.xml"
+test -f "${PREFIX}/share/man/man1/precislide.1"
 grep -F "precislide-ctl" "${XDG_CONFIG_HOME}/inputactions/config.yaml" >/dev/null
 
-"${PREFIX}/bin/precislide" --help | grep -F "precislide Studio" >/dev/null
+"${PREFIX}/bin/precislide" --help | grep -F "precislide uninstall" >/dev/null
 "${PREFIX}/bin/precislide-setup" status | grep -F "precislide active" >/dev/null
+"${PREFIX}/bin/precislide" update --check >/dev/null
 
 echo "[e2e] 2. Starting precislided in isolated runtime & verifying live IPC v2..."
 SOCK="${RT_DIR}/precislide.sock"
@@ -120,11 +124,23 @@ wait "${DAEMON_PID}" 2>/dev/null || true
 DAEMON_PID=""
 
 echo "[e2e] 4. Running 1-click revert and verifying lossless restoration..."
-"${PREFIX}/bin/precislide-setup" revert
+"${PREFIX}/bin/precislide" revert
 test ! -e "${PREFIX}/bin/precislide"
 test ! -e "${PREFIX}/bin/precislided"
 test ! -e "${PREFIX}/bin/precislide-studio"
 test ! -e "${XDG_DATA_HOME}/applications/precislide-revert.desktop"
+test ! -e "${PREFIX}/share/man/man1/precislide.1"
+test ! -e "${PREFIX}/share/bash-completion/completions/precislide"
 grep -F "/usr/local/bin/gesture-ctl" "${XDG_CONFIG_HOME}/inputactions/config.yaml" >/dev/null
 
-echo "[e2e] PASS: Everyday user install -> live daemon/Studio test -> lossless revert all verified!"
+echo "[e2e] 5. Verifying clean install -> precislide uninstall --purge leaves zero orphans..."
+PRECISLIDE_SKIP_PREBUILT=1 "${REPO_DIR}/scripts/install.sh" >/dev/null
+test -x "${PREFIX}/bin/precislide"
+"${PREFIX}/bin/precislide" uninstall --purge
+test ! -e "${PREFIX}/bin/precislide"
+test ! -e "${PREFIX}/bin/precislided"
+test ! -e "${XDG_CONFIG_HOME}/precislide"
+test ! -e "${PREFIX}/share/man/man1/precislide.1"
+test ! -e "${XDG_DATA_HOME}/icons/hicolor/scalable/apps/io.github.sky_ruler.precislide.svg"
+
+echo "[e2e] PASS: Everyday user install -> live daemon/Studio test -> revert & purge uninstall all verified!"

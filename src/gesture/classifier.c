@@ -34,6 +34,17 @@ static int rule_index(const PrecislideConfig *cfg, const PsGestureRule *r) {
     return (idx >= 0 && idx < cfg->gesture_count) ? (int)idx : -1;
 }
 
+static int is_continuous_action(PsActionType act) {
+    return (act == PS_ACTION_SLIDER || act == PS_ACTION_KEY_HOLD || act == PS_ACTION_REL_SCROLL);
+}
+
+static int should_invert_slider(const PrecislideConfig *cfg, const PsGestureRule *r) {
+    int inv = r->invert ? 1 : 0;
+    if (cfg && r->target_kind == PS_TARGET_VOL && cfg->invert_vol) inv = !inv;
+    if (cfg && r->target_kind == PS_TARGET_BRIGHT && cfg->invert_bright) inv = !inv;
+    return inv;
+}
+
 static int has_multitap_rule(const PrecislideConfig *cfg, const PsTouchpadDevice *tp,
                                const PsRuntimeContext *ctx, int fingers, PsPadZone zone,
                                long long now_ms) {
@@ -48,8 +59,64 @@ static int has_multitap_rule(const PrecislideConfig *cfg, const PsTouchpadDevice
     return 0;
 }
 
+static int has_tap_hold_rule(const PrecislideConfig *cfg, const PsTouchpadDevice *tp,
+                              const PsRuntimeContext *ctx, int fingers, PsPadZone zone,
+                              long long now_ms) {
+    return ps_gesture_match_rule(cfg, tp, ctx, PS_GESTURE_TAP_HOLD,
+                                 fingers, PS_DIR_ANY, zone, now_ms, NULL, NULL, 0) != NULL;
+}
+
+static int has_1f_edge_rule(const PrecislideConfig *cfg, PsPadZone z0) {
+    if (!cfg || !cfg->allow_edge_gestures || z0 == PS_ZONE_CENTER || z0 == PS_ZONE_FULL) return 0;
+    for (int i = 0; i < cfg->gesture_count; i++) {
+        const PsGestureRule *r = &cfg->gestures[i];
+        if (!r->enabled || r->fingers != 1) continue;
+        if (r->zone == z0) return 1;
+    }
+    return 0;
+}
+
 static void emit_out(PsGestureOutput *out, int *cnt, int cap, PsGestureOutput ev) {
     if (out && *cnt < cap) out[(*cnt)++] = ev;
+}
+
+static void compute_slider_delta(PsGestureEngine *ge, const PrecislideConfig *cfg,
+                                 const PsTouchpadDevice *tp, const PsInputFrame *frame,
+                                 const PsGestureRule *r, PsGestureOutput *out,
+                                 int *n_out, int out_cap);
+
+static void start_continuous_rule(PsGestureEngine *ge, const PrecislideConfig *cfg,
+                                  const PsTouchpadDevice *tp, const PsInputFrame *frame,
+                                  const PsGestureRule *r, long long now_ms,
+                                  PsGestureOutput *out, int *n_out, int out_cap) {
+    ge->state = PS_GSTATE_ACTIVE_CONTINUOUS;
+    ge->active_rule = r;
+    ge->last_tick_ms = now_ms;
+    ge->prev_x_mm = ge->anchor_x_mm;
+    ge->prev_y_mm = ge->anchor_y_mm;
+    if (frame) {
+        ge->prev_spread_mm = frame->spread_mm;
+    } else {
+        ge->prev_spread_mm = ge->anchor_spread_mm;
+    }
+    ps_filter_reset(&ge->filter, ge->anchor_x_mm, ge->anchor_y_mm, now_ms);
+    if (r->action == PS_ACTION_SLIDER || r->action == PS_ACTION_REL_SCROLL) {
+        emit_out(out, n_out, out_cap, (PsGestureOutput){
+            .kind = PS_GEV_SLIDER_START,
+            .rule = r,
+            .dev_index = frame ? frame->dev_index : ge->active_dev
+        });
+        if (r->action == PS_ACTION_SLIDER && frame &&
+            r->type != PS_GESTURE_PINCH && r->type != PS_GESTURE_ROTATE) {
+            compute_slider_delta(ge, cfg, tp, frame, r, out, n_out, out_cap);
+        }
+    } else if (r->action == PS_ACTION_KEY_HOLD) {
+        emit_out(out, n_out, out_cap, (PsGestureOutput){
+            .kind = PS_GEV_HOLD_START,
+            .rule = r,
+            .dev_index = frame ? frame->dev_index : ge->active_dev
+        });
+    }
 }
 
 void ps_gesture_init(PsGestureEngine *ge, const PrecislideConfig *cfg) {
@@ -70,6 +137,9 @@ void ps_gesture_reset(PsGestureEngine *ge, const PrecislideConfig *cfg) {
     ge->locked_fingers = 0;
     ge->click_fired = 0;
     ge->anchor_valid = 0;
+    ge->finger_drop_ms = 0;
+    ge->hold_active = 0;
+    ge->pending_tap_hold = 0;
     ge->active_rule = NULL;
     ge->ipc_override_active = 0;
     ge->accum_rot_deg = 0.0;
@@ -100,12 +170,15 @@ static void begin_evaluation(PsGestureEngine *ge, const PrecislideConfig *cfg,
     ge->anchor_x_mm = frame->cx_mm;
     ge->anchor_y_mm = frame->cy_mm;
     ge->anchor_spread_mm = frame->spread_mm;
+    ge->prev_spread_mm = frame->spread_mm;
     ge->anchor_angle_rad = frame->angle_rad;
     ge->prev_x_mm = frame->cx_mm;
     ge->prev_y_mm = frame->cy_mm;
     ge->prev_angle_rad = frame->angle_rad;
     ge->accum_rot_deg = 0.0;
     ge->accum_step_mm = 0.0;
+    ge->finger_drop_ms = 0;
+    ge->hold_active = 0;
     ge->anchor_valid = 1;
     ge->start_zone = ps_gesture_classify_zone(frame->cx_mm, frame->cy_mm,
                                               frame->pad_w_mm, frame->pad_h_mm,
@@ -133,9 +206,10 @@ static void compute_slider_delta(PsGestureEngine *ge, const PrecislideConfig *cf
 
     int is_vertical = (r->direction == PS_DIR_UP_DOWN || r->direction == PS_DIR_UP ||
                        r->direction == PS_DIR_DOWN || r->target_kind == PS_TARGET_VOL ||
-                       r->target_kind == PS_TARGET_SCROLL_V);
+                       r->target_kind == PS_TARGET_MIC || r->target_kind == PS_TARGET_APP_VOL ||
+                       r->target_kind == PS_TARGET_KBD_BRIGHT || r->target_kind == PS_TARGET_SCROLL_V);
     double d_mm = is_vertical ? -dy : dx;
-    if (r->invert) d_mm = -d_mm;
+    if (should_invert_slider(cfg, r)) d_mm = -d_mm;
 
     const PsCurveConfig *curve = r->has_curve_override ? &r->curve : &cfg->curve;
     double pad_axis_mm = is_vertical ? frame->pad_h_mm : frame->pad_w_mm;
@@ -224,7 +298,9 @@ int ps_gesture_feed_frame(PsGestureEngine *ge, const PrecislideConfig *cfg,
                 dur <= cfg->tap_max_ms && travel <= cfg->tap_max_travel_mm) {
                 int f = ge->locked_fingers;
                 PsPadZone z = ge->start_zone;
-                if (has_multitap_rule(cfg, tp, ctx, f, z, frame->timestamp_ms)) {
+                int wait_multi = has_multitap_rule(cfg, tp, ctx, f, z, frame->timestamp_ms);
+                int wait_th = has_tap_hold_rule(cfg, tp, ctx, f, z, frame->timestamp_ms);
+                if (wait_multi || wait_th) {
                     if (ge->waiting_multitap &&
                         ge->pending_tap_fingers == f && ge->pending_tap_zone == z &&
                         ge->pending_tap_mods == (ctx ? ctx->mod_mask : 0) &&
@@ -238,6 +314,7 @@ int ps_gesture_feed_frame(PsGestureEngine *ge, const PrecislideConfig *cfg,
                     ge->pending_tap_mods = ctx ? ctx->mod_mask : 0;
                     ge->pending_tap_ms = frame->timestamp_ms;
                     ge->waiting_multitap = 1;
+                    ge->pending_tap_hold = wait_th;
                 } else {
                     const PsGestureRule *tr = ps_gesture_match_rule(
                         cfg, tp, ctx, PS_GESTURE_TAP, f, PS_DIR_ANY, z,
@@ -262,6 +339,8 @@ int ps_gesture_feed_frame(PsGestureEngine *ge, const PrecislideConfig *cfg,
         ge->locked_fingers = 0;
         ge->click_fired = 0;
         ge->anchor_valid = 0;
+        ge->finger_drop_ms = 0;
+        ge->hold_active = 0;
         return n_out;
     }
 
@@ -277,17 +356,24 @@ int ps_gesture_feed_frame(PsGestureEngine *ge, const PrecislideConfig *cfg,
             ge->active_dev = frame->dev_index;
             return 0;
         }
+        const PsDeviceRule *dr = ps_config_find_device_rule(cfg, tp->name, tp->path);
+        if (dr) {
+            if (dr->deadzone_left_mm > 0.0 && frame->cx_mm < dr->deadzone_left_mm) return 0;
+            if (dr->deadzone_right_mm > 0.0 && frame->cx_mm > frame->pad_w_mm - dr->deadzone_right_mm) return 0;
+        }
         /* Edge guard when not starting inside an allowed edge zone rule */
         PsPadZone z0 = ps_gesture_classify_zone(frame->cx_mm, frame->cy_mm,
                                                 frame->pad_w_mm, frame->pad_h_mm,
                                                 cfg->edge_width_mm, cfg->corner_size_mm);
+        if (fingers_now == 1 && !cfg->allow_cursor_passthrough && !has_1f_edge_rule(cfg, z0)) {
+            return 0;
+        }
         if (cfg->edge_guard_mm > 0.0 &&
             (frame->cx_mm < cfg->edge_guard_mm || frame->cx_mm > frame->pad_w_mm - cfg->edge_guard_mm ||
              frame->cy_mm < cfg->edge_guard_mm || frame->cy_mm > frame->pad_h_mm - cfg->edge_guard_mm)) {
-            if (!cfg->allow_cursor_passthrough && fingers_now == 1) {
+            if (!cfg->allow_cursor_passthrough && fingers_now == 1 && !has_1f_edge_rule(cfg, z0)) {
                 return 0;
             }
-            (void)z0;
         }
         ge->active_dev = frame->dev_index;
         ge->state = PS_GSTATE_SETTLE;
@@ -318,25 +404,82 @@ int ps_gesture_feed_frame(PsGestureEngine *ge, const PrecislideConfig *cfg,
     }
 
     if (ge->state == PS_GSTATE_EVALUATE) {
-        /* If another finger landed early before movement passed threshold, raise finger count */
-        if (fingers_now > ge->locked_fingers) {
-            begin_evaluation(ge, cfg, tp, frame);
-            return 0;
-        }
-        /* Finger count dropped before classification */
-        if (fingers_now < ge->locked_fingers) {
-            ge->state = PS_GSTATE_LOCKOUT;
-            return 0;
-        }
-        if (tp->is_buttonpad && (frame->timestamp_ms - tp->last_btn_ms) < cfg->click_stabilize_ms) {
-            return 0;
-        }
-
         double raw_dx = frame->cx_mm - ge->anchor_x_mm;
         double raw_dy = frame->cy_mm - ge->anchor_y_mm;
         double dx = 0.0, dy = 0.0;
         rotate_vec(raw_dx, raw_dy, tp->angle_offset_rad, &dx, &dy);
         double travel = hypot(dx, dy);
+
+        /* If another finger landed early before movement passed threshold, raise finger count */
+        if (fingers_now > ge->locked_fingers) {
+            begin_evaluation(ge, cfg, tp, frame);
+            return 0;
+        }
+        /* Staggered finger drop grace window (e.g. 4->3->0 lift) before locking out a tap */
+        if (fingers_now < ge->locked_fingers) {
+            int grace = (cfg->tap_lift_grace_ms > 0) ? cfg->tap_lift_grace_ms : 55;
+            double pre_dx = 0.0, pre_dy = 0.0;
+            rotate_vec(ge->prev_x_mm - ge->anchor_x_mm, ge->prev_y_mm - ge->anchor_y_mm,
+                       tp->angle_offset_rad, &pre_dx, &pre_dy);
+            if (hypot(pre_dx, pre_dy) <= cfg->tap_max_travel_mm && !ge->hold_active) {
+                if (!ge->finger_drop_ms) ge->finger_drop_ms = frame->timestamp_ms;
+                if ((frame->timestamp_ms - ge->finger_drop_ms) <= grace) {
+                    return 0;
+                }
+            }
+            ge->state = PS_GSTATE_LOCKOUT;
+            return 0;
+        }
+        ge->finger_drop_ms = 0;
+
+        if (tp->is_buttonpad && (frame->timestamp_ms - tp->last_btn_ms) < cfg->click_stabilize_ms) {
+            return 0;
+        }
+
+        /* Tap-then-hold / Tap-and-drag second touchdown evaluation */
+        if (ge->waiting_multitap && ge->pending_tap_hold && ge->pending_tap_count == 1 &&
+            fingers_now == ge->pending_tap_fingers) {
+            int th_ms = (cfg->hold_ms > 150) ? (cfg->hold_ms / 2) : 160;
+            if (travel >= cfg->swipe_threshold_mm * 0.7 ||
+                (frame->timestamp_ms - ge->start_ms) >= th_ms) {
+                const PsGestureRule *thr = ps_gesture_match_rule(
+                    cfg, tp, ctx, PS_GESTURE_TAP_HOLD, ge->locked_fingers, PS_DIR_ANY,
+                    ge->start_zone, frame->timestamp_ms, ge->last_fired_ms,
+                    ge->last_explain, sizeof(ge->last_explain));
+                if (thr) {
+                    ge->waiting_multitap = 0;
+                    ge->pending_tap_count = 0;
+                    ge->pending_tap_hold = 0;
+                    ge->active_rule = thr;
+                    int idx = rule_index(cfg, thr);
+                    if (idx >= 0) ge->last_fired_ms[idx] = frame->timestamp_ms;
+                    if (is_continuous_action(thr->action)) {
+                        ge->state = PS_GSTATE_ACTIVE_CONTINUOUS;
+                        ge->prev_x_mm = ge->anchor_x_mm;
+                        ge->prev_y_mm = ge->anchor_y_mm;
+                        ge->prev_spread_mm = frame->spread_mm;
+                        ge->last_tick_ms = frame->timestamp_ms;
+                        ps_filter_reset(&ge->filter, ge->anchor_x_mm, ge->anchor_y_mm, ge->start_ms);
+                        if (thr->action == PS_ACTION_SLIDER) {
+                            emit_out(out, &n_out, out_cap, (PsGestureOutput){
+                                .kind = PS_GEV_SLIDER_START, .rule = thr, .dev_index = frame->dev_index
+                            });
+                            compute_slider_delta(ge, cfg, tp, frame, thr, out, &n_out, out_cap);
+                        } else if (thr->action == PS_ACTION_KEY_HOLD) {
+                            emit_out(out, &n_out, out_cap, (PsGestureOutput){
+                                .kind = PS_GEV_HOLD_START, .rule = thr, .dev_index = frame->dev_index
+                            });
+                        }
+                    } else {
+                        emit_out(out, &n_out, out_cap, (PsGestureOutput){
+                            .kind = PS_GEV_TRIGGER, .rule = thr, .dev_index = frame->dev_index
+                        });
+                        ge->state = PS_GSTATE_LOCKOUT;
+                    }
+                    return n_out;
+                }
+            }
+        }
 
         /* Check Rotate (skip Semi-MT and require >= 15 mm spread validity) */
         if (!tp->is_semi_mt && frame->valid_spread && ge->locked_fingers >= 2) {
@@ -351,15 +494,16 @@ int ps_gesture_feed_frame(PsGestureEngine *ge, const PrecislideConfig *cfg,
                     ge->last_explain, sizeof(ge->last_explain));
                 if (rr) {
                     ge->active_rule = rr;
-                    ge->state = PS_GSTATE_ACTIVE_CONTINUOUS;
-                    ge->last_tick_ms = frame->timestamp_ms;
                     int idx = rule_index(cfg, rr);
                     if (idx >= 0) ge->last_fired_ms[idx] = frame->timestamp_ms;
+                if (is_continuous_action(rr->action)) {
+                    start_continuous_rule(ge, cfg, tp, frame, rr, frame->timestamp_ms, out, &n_out, out_cap);
+                } else {
                     emit_out(out, &n_out, out_cap, (PsGestureOutput){
-                        .kind = PS_GEV_SLIDER_START,
-                        .rule = rr,
-                        .dev_index = frame->dev_index
+                        .kind = PS_GEV_TRIGGER, .rule = rr, .dev_index = frame->dev_index
                     });
+                    ge->state = PS_GSTATE_LOCKOUT;
+                }
                     return n_out;
                 }
             }
@@ -378,12 +522,27 @@ int ps_gesture_feed_frame(PsGestureEngine *ge, const PrecislideConfig *cfg,
                     ge->active_rule = pr;
                     int idx = rule_index(cfg, pr);
                     if (idx >= 0) ge->last_fired_ms[idx] = frame->timestamp_ms;
-                    emit_out(out, &n_out, out_cap, (PsGestureOutput){
-                        .kind = PS_GEV_TRIGGER,
-                        .rule = pr,
-                        .dev_index = frame->dev_index
-                    });
-                    ge->state = PS_GSTATE_LOCKOUT;
+                    if (is_continuous_action(pr->action)) {
+                        ge->state = PS_GSTATE_ACTIVE_CONTINUOUS;
+                        ge->prev_spread_mm = frame->spread_mm;
+                        ge->last_tick_ms = frame->timestamp_ms;
+                        if (pr->action == PS_ACTION_SLIDER) {
+                            emit_out(out, &n_out, out_cap, (PsGestureOutput){
+                                .kind = PS_GEV_SLIDER_START, .rule = pr, .dev_index = frame->dev_index
+                            });
+                        } else if (pr->action == PS_ACTION_KEY_HOLD) {
+                            emit_out(out, &n_out, out_cap, (PsGestureOutput){
+                                .kind = PS_GEV_HOLD_START, .rule = pr, .dev_index = frame->dev_index
+                            });
+                        }
+                    } else {
+                        emit_out(out, &n_out, out_cap, (PsGestureOutput){
+                            .kind = PS_GEV_TRIGGER,
+                            .rule = pr,
+                            .dev_index = frame->dev_index
+                        });
+                        ge->state = PS_GSTATE_LOCKOUT;
+                    }
                     return n_out;
                 }
             }
@@ -459,8 +618,26 @@ int ps_gesture_feed_frame(PsGestureEngine *ge, const PrecislideConfig *cfg,
                 double dt = (double)(frame->timestamp_ms - ge->last_tick_ms) / 1000.0;
                 if (dt < 0.004) dt = 0.004;
                 ge->last_tick_ms = frame->timestamp_ms;
-                if (r->invert) d_deg = -d_deg;
+                if (should_invert_slider(cfg, r)) d_deg = -d_deg;
                 double norm_d = d_deg / 180.0;
+                if (fabs(norm_d) > cfg->min_step_norm) {
+                    emit_out(out, &n_out, out_cap, (PsGestureOutput){
+                        .kind = PS_GEV_SLIDER_DELTA,
+                        .rule = r,
+                        .norm_d = norm_d,
+                        .dt_sec = dt,
+                        .dev_index = frame->dev_index
+                    });
+                }
+            } else if (r->type == PS_GESTURE_PINCH) {
+                double d_spread = frame->spread_mm - ge->prev_spread_mm;
+                ge->prev_spread_mm = frame->spread_mm;
+                double dt = (double)(frame->timestamp_ms - ge->last_tick_ms) / 1000.0;
+                if (dt < 0.004) dt = 0.004;
+                ge->last_tick_ms = frame->timestamp_ms;
+                if (should_invert_slider(cfg, r)) d_spread = -d_spread;
+                const PsCurveConfig *curve = r->has_curve_override ? &r->curve : &cfg->curve;
+                double norm_d = ps_curve_normalize_mm(curve, d_spread, curve->ref_span_mm);
                 if (fabs(norm_d) > cfg->min_step_norm) {
                     emit_out(out, &n_out, out_cap, (PsGestureOutput){
                         .kind = PS_GEV_SLIDER_DELTA,
@@ -474,23 +651,27 @@ int ps_gesture_feed_frame(PsGestureEngine *ge, const PrecislideConfig *cfg,
                 compute_slider_delta(ge, cfg, tp, frame, r, out, &n_out, out_cap);
             }
         } else if (r->action == PS_ACTION_KEY_HOLD || r->action == PS_ACTION_REL_SCROLL) {
-            double dx = 0.0, dy = 0.0;
-            rotate_vec(frame->cx_mm - ge->prev_x_mm, frame->cy_mm - ge->prev_y_mm,
-                       tp->angle_offset_rad, &dx, &dy);
-            ge->prev_x_mm = frame->cx_mm;
-            ge->prev_y_mm = frame->cy_mm;
-            ge->last_tick_ms = frame->timestamp_ms;
-
             double delta_mm = 0.0;
             if (r->type == PS_GESTURE_ROTATE && frame->valid_spread) {
                 delta_mm = unwrap_angle_deg(frame->angle_rad, ge->prev_angle_rad) * 0.5;
                 ge->prev_angle_rad = frame->angle_rad;
+            } else if (r->type == PS_GESTURE_PINCH) {
+                delta_mm = frame->spread_mm - ge->prev_spread_mm;
+                ge->prev_spread_mm = frame->spread_mm;
             } else {
+                double dx = 0.0, dy = 0.0;
+                rotate_vec(frame->cx_mm - ge->prev_x_mm, frame->cy_mm - ge->prev_y_mm,
+                           tp->angle_offset_rad, &dx, &dy);
                 int vert = (r->direction == PS_DIR_UP_DOWN || r->direction == PS_DIR_UP ||
                             r->direction == PS_DIR_DOWN);
                 delta_mm = vert ? -dy : dx;
             }
-            if (r->invert) delta_mm = -delta_mm;
+            ge->prev_x_mm = frame->cx_mm;
+            ge->prev_y_mm = frame->cy_mm;
+            ge->last_tick_ms = frame->timestamp_ms;
+            if (should_invert_slider(cfg, r) || (cfg->natural_scroll && r->action == PS_ACTION_REL_SCROLL)) {
+                delta_mm = -delta_mm;
+            }
 
             if (r->action == PS_ACTION_REL_SCROLL) {
                 emit_out(out, &n_out, out_cap, (PsGestureOutput){
@@ -551,6 +732,15 @@ int ps_gesture_tick(PsGestureEngine *ge, const PrecislideConfig *cfg,
         }
         ge->waiting_multitap = 0;
         ge->pending_tap_count = 0;
+        ge->pending_tap_hold = 0;
+    }
+
+    if (ge->state == PS_GSTATE_EVALUATE && ge->finger_drop_ms > 0) {
+        int grace = (cfg->tap_lift_grace_ms > 0) ? cfg->tap_lift_grace_ms : 55;
+        if ((now_ms - ge->finger_drop_ms) > grace) {
+            ge->state = PS_GSTATE_LOCKOUT;
+            return n_out;
+        }
     }
 
     if (ge->state == PS_GSTATE_EVALUATE && tp && ge->anchor_valid) {
@@ -564,12 +754,17 @@ int ps_gesture_tick(PsGestureEngine *ge, const PrecislideConfig *cfg,
             if (hr) {
                 int idx = rule_index(cfg, hr);
                 if (idx >= 0) ge->last_fired_ms[idx] = now_ms;
-                emit_out(out, &n_out, out_cap, (PsGestureOutput){
-                    .kind = PS_GEV_TRIGGER,
-                    .rule = hr,
-                    .dev_index = ge->active_dev
-                });
-                ge->state = PS_GSTATE_LOCKOUT;
+                if (is_continuous_action(hr->action)) {
+                    ge->hold_active = 1;
+                    start_continuous_rule(ge, cfg, tp, NULL, hr, now_ms, out, &n_out, out_cap);
+                } else {
+                    emit_out(out, &n_out, out_cap, (PsGestureOutput){
+                        .kind = PS_GEV_TRIGGER,
+                        .rule = hr,
+                        .dev_index = ge->active_dev
+                    });
+                    ge->state = PS_GSTATE_LOCKOUT;
+                }
             }
         }
     }

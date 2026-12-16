@@ -1,5 +1,5 @@
 project('precislide', 'c',
-  version: '0.5.1',
+  version: '0.6.0',
   license: 'MIT',
   default_options: [
     'c_std=c11',
@@ -105,6 +105,65 @@ install_data('scripts/precislide-setup.sh',
   install_dir: get_option('bindir'),
   install_mode: 'rwxr-xr-x'
 )
+
+install_data('scripts/precislide-cli.sh',
+  rename: 'precislide',
+  install_dir: get_option('bindir'),
+  install_mode: 'rwxr-xr-x'
+)
+
+datadir = get_option('datadir')
+
+install_data('presets/config.toml.example',
+  install_dir: join_paths(datadir, 'precislide')
+)
+
+install_data('packaging/xdg/precislide-studio.desktop',
+  install_dir: join_paths(datadir, 'applications')
+)
+
+install_data('packaging/xdg/io.github.sky_ruler.precislide.svg',
+  install_dir: join_paths(datadir, 'icons/hicolor/scalable/apps')
+)
+
+install_data('packaging/xdg/io.github.sky_ruler.precislide.metainfo.xml',
+  install_dir: join_paths(datadir, 'metainfo')
+)
+
+install_man(
+  'packaging/man/precislide.1',
+  'packaging/man/precislided.8',
+  'packaging/man/precislide.toml.5'
+)
+
+install_data('packaging/completions/precislide.bash',
+  rename: 'precislide',
+  install_dir: join_paths(datadir, 'bash-completion/completions')
+)
+
+install_data('packaging/completions/_precislide',
+  install_dir: join_paths(datadir, 'zsh/site-functions')
+)
+
+install_data('packaging/completions/precislide.fish',
+  install_dir: join_paths(datadir, 'fish/vendor_completions.d')
+)
+
+svc_conf = configuration_data()
+svc_conf.set('BINDIR', join_paths(get_option('prefix'), get_option('bindir')))
+configure_file(
+  input: 'packaging/systemd/precislided.service',
+  output: 'precislided.service',
+  configuration: svc_conf,
+  install: true,
+  install_dir: join_paths(get_option('prefix'), 'lib/systemd/user')
+)
+
+if get_option('udev_rules')
+  install_data('packaging/udev/90-precislide.rules',
+    install_dir: join_paths(get_option('prefix'), 'lib/udev/rules.d')
+  )
+endif
 
 if get_option('tests')
   test_curve = executable('test_curve', files('tests/test_curve.c', 'src/core/curve.c', 'src/core/filter.c', 'src/core/log.c'), include_directories: inc, dependencies: [m_dep])

@@ -56,6 +56,8 @@ int ps_actions_init(PsActionDispatcher *ad) {
     PS_UIOCTL(fd, UI_SET_KEYBIT, BTN_LEFT);
     PS_UIOCTL(fd, UI_SET_KEYBIT, BTN_RIGHT);
     PS_UIOCTL(fd, UI_SET_KEYBIT, BTN_MIDDLE);
+    PS_UIOCTL(fd, UI_SET_KEYBIT, BTN_SIDE);
+    PS_UIOCTL(fd, UI_SET_KEYBIT, BTN_EXTRA);
 
     PS_UIOCTL(fd, UI_SET_RELBIT, REL_WHEEL);
     PS_UIOCTL(fd, UI_SET_RELBIT, REL_HWHEEL);
@@ -174,7 +176,11 @@ uint16_t ps_actions_parse_key(const char *name) {
         {"PLAYPAUSE", KEY_PLAYPAUSE}, {"NEXTSONG", KEY_NEXTSONG},
         {"PREVIOUSSONG", KEY_PREVIOUSSONG}, {"MUTE", KEY_MUTE},
         {"VOLUMEUP", KEY_VOLUMEUP}, {"VOLUMEDOWN", KEY_VOLUMEDOWN},
-        {"BTN_LEFT", BTN_LEFT}, {"BTN_RIGHT", BTN_RIGHT}, {"BTN_MIDDLE", BTN_MIDDLE}
+        {"BTN_LEFT", BTN_LEFT}, {"BTN_RIGHT", BTN_RIGHT}, {"BTN_MIDDLE", BTN_MIDDLE},
+        {"MIDDLE", BTN_MIDDLE}, {"BTN_SIDE", BTN_SIDE}, {"BACK", BTN_SIDE}, {"SIDE", BTN_SIDE},
+        {"BTN_EXTRA", BTN_EXTRA}, {"FORWARD", BTN_EXTRA}, {"EXTRA", BTN_EXTRA},
+        {"VOLUMEMUTE", KEY_MUTE}, {"BRIGHTNESSUP", KEY_BRIGHTNESSUP}, {"BRIGHTNESSDOWN", KEY_BRIGHTNESSDOWN},
+        {"PRINT", KEY_PRINT}, {"SYSRQ", KEY_SYSRQ}
     };
     const char *s = name;
     if (strncasecmp(s, "KEY_", 4) == 0) s += 4;

@@ -58,8 +58,12 @@ typedef struct {
     double anchor_x_mm;
     double anchor_y_mm;
     double anchor_spread_mm;
+    double prev_spread_mm;
     double anchor_angle_rad;
     int anchor_valid;
+    long long finger_drop_ms;
+    int hold_active;
+    int pending_tap_hold;
     PsPadZone start_zone;
 
     double prev_x_mm;

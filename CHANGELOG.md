@@ -12,6 +12,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Golden hardware trace corpus + `libFuzzer` CI targets + `1,000x` `SIGHUP` leak soak gate
 - Multi-distro `.deb`, `.rpm`, `APKBUILD`, `flake.nix`, and standalone `precislide-studio` release artifacts
 
+## [0.6.0] - 2026-12-17
+
+### Added
+- **Redesigned Everyday Customization Studio (`precislide-studio`, Slint `1.19`)**:
+  - Replaced neon telemetry curve screens with a matte slate-graphite UI opening directly to **Gestures** (`[All | 1F & Edges | 2F | 3F | 4F | 5F]`), 1-click starter profiles (*Essentials*, *macOS Feel*, *Media & Coding*, *Minimal*), interactive **click-to-record Keyboard Shortcuts**, tactile trackpad diagram preview, Per-App Rules, Live Touch Tester, and System & Updates (moving raw acceleration curves strictly into a collapsed *Last Resort Calibration* panel)
+  - Lossless TOML rule editing (`studio/src/config_mgr.rs`) preserving custom rule tables (`hold`, `step_pos`, modifiers, hooks, per-rule curves) and dynamic runtime UID socket resolution (`studio/src/ipc_client.rs`)
+- **Complete C11 Multi-Finger Engine (`src/gesture/classifier.c`, `src/backends/ctx/ctx.c`)**:
+  - Added staggered multi-finger tap lift grace window (`tap_lift_grace_ms`, default `55ms`) so real `4->3->0` finger lifts trigger reliably without centroid jump lockout
+  - Implemented `tap_hold`, continuous `hold` + drag progression, continuous `pinch` + `PS_TARGET_ZOOM` step emission, discrete `rotate` action fix, `PS_ACTION_MOUSE_BTN` (`BTN_MIDDLE`/`SIDE`/`EXTRA`), global `natural_scroll`, and independent `1F`/`2F` edge/corner zone opt-in
+  - Added native **KDE Plasma Wayland (KWin D-Bus scripting)**, **Niri**, and **GNOME Shell (`FocusedWindow`)** active app tracking plus real `/sys/class/power_supply` & ACPI lid state polling
+- **Authoritative Lifecycle, XDG Standards & Packaging**:
+  - Added `precislide update` (GitHub Release check + `SHA256SUMS` verification + atomic binary swap + automatic rollback on ping failure) and `precislide uninstall [--purge]`
+  - Added bespoke vector icon (`io.github.sky_ruler.precislide.svg`), validated AppStream metadata (`io.github.sky_ruler.precislide.metainfo.xml`), manpages (`.1`/`.5`/`.8`), `bash`/`zsh`/`fish` completions, `meson.build` full install parity, `.deb` (`scripts/package-deb.sh`) & `.rpm` (`scripts/package-rpm.sh`) builders, and `.github/workflows/release.yml`
+
+### Changed & Fixed
+- Fixed `.desktop` XDG `Categories` validation warning, removed obsolete `gesture-sliderd.service`, upgraded GitHub Actions to `actions/checkout@v7` & `softprops/action-gh-release@v3` (zero Node 20 deprecation warnings), and added `shellcheck`, `desktop-file-validate`, `appstreamcli`, `cargo fmt`, `cargo clippy`, and `meson` CI gates
+
 ## [0.5.1] - 2026-12-17
 
 ### Added

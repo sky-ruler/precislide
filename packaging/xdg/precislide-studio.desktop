@@ -1,10 +1,12 @@
 [Desktop Entry]
 Type=Application
-Name=precislide Studio
-GenericName=Precision Touchpad Console
-Comment=Live 140Hz touchpad telemetry, response curve lab, and customization studio
+Name=precislide
+GenericName=Touchpad Gesture Studio
+Comment=Configure multi-finger touchpad gestures, shortcuts, volume, and brightness slides
 Exec=precislide-studio
-Icon=input-touchpad
+Icon=io.github.sky_ruler.precislide
 Terminal=false
-Categories=Settings;HardwareSettings;AudioVideo;
+Categories=Settings;HardwareSettings;DesktopSettings;
+Keywords=touchpad;gestures;trackpad;volume;brightness;shortcuts;
+StartupWMClass=precislide-studio
 StartupNotify=true

@@ -1,0 +1,41 @@
+.TH PRECISLIDE.TOML 5 "December 2026" "precislide 0.6.0" "File Formats"
+.SH NAME
+precislide.toml \- Configuration format for precislide
+.SH LOCATION
+\fI$XDG_CONFIG_HOME/precislide/config.toml\fR (fallback: \fI~/.config/precislide/config.toml\fR, \fI/etc/precislide/config.toml\fR).
+.SH GLOBAL KEYS
+.TP
+.B mode
+\fB"auto"\fR, \fB"standalone"\fR, \fB"hybrid"\fR, or \fB"ipc_only"\fR.
+.TP
+.B natural_scroll
+Boolean reversing continuous relative scroll directions globally.
+.TP
+.B allow_two_finger\fR, \fBallow_cursor_passthrough\fR, \fBallow_edge_gestures
+Allow 1F/2F center or edge/corner rules independently.
+.TP
+.B tap_lift_grace_ms
+Grace window in milliseconds (default \fB55\fR) allowing staggered multi-finger lifts during taps.
+.SH GESTURE TABLES
+Defined using \fB[[gesture]]\fR tables:
+.TP
+.B type
+\fB"swipe"\fR, \fB"tap"\fR, \fB"double_tap"\fR, \fB"triple_tap"\fR, \fB"hold"\fR, \fB"tap_hold"\fR, \fB"click"\fR, \fB"pinch"\fR, \fB"rotate"\fR.
+.TP
+.B fingers
+Integer \fB1\fR to \fB5\fR.
+.TP
+.B zone
+\fB"full"\fR, \fB"center"\fR, \fB"left_edge"\fR, \fB"right_edge"\fR, \fB"top_edge"\fR, \fB"bottom_edge"\fR, or \fB"top_left_corner"\fR / \fB"top_right_corner"\fR / \fB"bottom_left_corner"\fR / \fB"bottom_right_corner"\fR.
+.TP
+.B direction
+\fB"any"\fR, \fB"up"\fR, \fB"down"\fR, \fB"left"\fR, \fB"right"\fR, \fB"up_down"\fR, \fB"left_right"\fR, \fB"in"\fR, \fB"out"\fR, \fB"in_out"\fR, \fB"cw"\fR, \fB"ccw"\fR, \fB"cw_ccw"\fR.
+.TP
+.B action
+\fB"slider"\fR, \fB"rel_scroll"\fR, \fB"key"\fR, \fB"key_hold"\fR, \fB"mouse_btn"\fR, \fB"mpris"\fR, \fB"exec"\fR.
+.TP
+.B target
+Slider or target name: \fB"vol"\fR, \fB"bright"\fR, \fB"bright_ext"\fR, \fB"kbd_bright"\fR, \fB"mic"\fR, \fB"app_vol:focused"\fR, \fB"media_scrub"\fR, \fB"zoom"\fR, \fB"scroll_v"\fR, \fB"scroll_h"\fR, \fB"PlayPause"\fR, \fB"BTN_MIDDLE"\fR, \fB"pipe:<path>"\fR, \fB"unix:<path>"\fR.
+.SH SEE ALSO
+.BR precislide (1),
+.BR precislided (8)
