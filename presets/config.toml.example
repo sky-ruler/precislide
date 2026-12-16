@@ -32,6 +32,13 @@ gain_max = 3.20
 dt_min_ms = 4
 dt_max_ms = 120
 
+[smoothness]
+filter = "one_euro"          # none | one_euro
+min_cutoff_hz = 12.0
+beta = 0.15
+audio_scale = "linear"       # linear (matches PipeWire/Pulse) | perceptual
+bright_scale = "linear"      # linear (matches PowerDevil/GSD) | perceptual
+
 [backends]
 # audio: auto | pulse | alsa | none
 audio = "auto"

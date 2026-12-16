@@ -7,10 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Planned (`v0.3.1` / `v0.4.0`)
+### Planned (`v0.4.0`)
 - Native `libpipewire-0.3` backend (alongside existing PipeWire-Pulse / PulseAudio + ALSA)
 - Asynchronous `ctx.c` compositor focus subscriber for live `when.app` / `when.title` updates on Hyprland, Sway, KDE, and X11
 - External monitor DDC/CI (`libddcutil` over `eventfd` worker), keyboard backlight (`UPower`), `SwayOSD`/`Wob`, and `120 Hz` momentum coasting (`timerfd`)
+
+## [0.3.1] - 2026-12-17
+
+### Fixed
+- **Visual Volume/Brightness Bar Glitching**: Removed the discontinuous position teleport inside `ps_filter_step` signed-reversal handling, raised default One-Euro responsiveness (`min_cutoff_hz = 12.0`, `beta = 0.15`), synced OSD percentages 1:1 with actual hardware `dev_pct`, switched default audio/brightness scales to `linear` (matching PipeWire/PowerDevil native perceptual curves), and throttled PipeWire/OSD updates cleanly to `1%` steps
+- **Mid-Swipe D-Bus Stall**: Restricted `ps_ctx_is_session_locked()` queries strictly to idle state (`!st.active && ge.state == PS_GSTATE_IDLE`)
+- **Initial IPC Burst**: Applied pre-trigger `anchor` impulse on `PS_IPC_START` cleanly in `ipc_override` mode
+- **Setup Helper Polish**: Fixed `precislide-setup status` duplicate `inactive` print when legacy service is stopped
 
 ## [0.3.0] - 2026-12-17
 

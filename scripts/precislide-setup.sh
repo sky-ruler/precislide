@@ -141,11 +141,11 @@ rearm_after_zero = true
 
 [smoothness]
 filter = "one_euro"
-min_cutoff_hz = 3.5
-beta = 0.08
-audio_scale = "perceptual"
-bright_scale = "perceptual"
-min_brightness_pct = 1
+min_cutoff_hz = 12.0
+beta = 0.15
+audio_scale = "linear"
+bright_scale = "linear"
+min_brightness_pct = 0
 EOF
         fi
         # Point InputActions gesture-ctl commands safely to precislide-ctl (use '#' delimiter since regex contains '|')
@@ -270,8 +270,12 @@ cmd_status() {
         echo "State      : no active precislide-setup snapshot"
     fi
     if systemd_user_available; then
-        echo "precislided: $(systemctl --user is-active precislided.service 2>/dev/null || echo inactive)"
-        echo "legacy     : $(systemctl --user is-active gesture-sliderd.service 2>/dev/null || echo inactive)"
+        local ps_st="inactive"
+        local leg_st="inactive"
+        systemctl --user is-active --quiet precislided.service && ps_st="active" || true
+        systemctl --user is-active --quiet gesture-sliderd.service && leg_st="active" || true
+        echo "precislided: ${ps_st}"
+        echo "legacy     : ${leg_st}"
     fi
 }
 

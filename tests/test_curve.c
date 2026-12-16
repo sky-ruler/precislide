@@ -61,16 +61,23 @@ int main(void) {
     assert(ps_quantize_step(23.2, 20, 5.0, 0.0, 100.0, 0) == 25);
     assert(ps_quantize_step(104.0, 99, 0.0, 0.0, 100.0, 1) == 4);
 
-    /* One-Euro filter zero-spike anchor seeding & signed reversal reset */
+    /* One-Euro filter zero-spike anchor seeding & monotonic no-glitch tremor guard */
     PsOneEuroFilter f;
-    ps_filter_init(&f, PS_FILTER_ONE_EURO, 3.5, 0.08);
-    ps_filter_reset(&f, 55.0, 42.0, 1000);
+    ps_filter_init(&f, PS_FILTER_ONE_EURO, 12.0, 0.15);
+    ps_filter_reset(&f, 55.0, 60.0, 1000);
     double ox = 0.0, oy = 0.0, dt = 0.0;
-    ps_filter_step(&f, 55.1, 42.0, 1007, &ox, &oy, &dt);
-    assert(fabs(ox - 55.0) < 0.2 && fabs(oy - 42.0) < 0.1);
-    ps_filter_step(&f, 55.1, 30.0, 1014, &ox, &oy, &dt); /* upward fast move */
-    ps_filter_step(&f, 55.1, 35.0, 1021, &ox, &oy, &dt); /* immediate reversal */
-    assert(approx(oy, 35.0, 0.5));
+    double prev_y = 60.0;
+    /* Smooth upward sweep in 0.8mm steps */
+    for (int k = 1; k <= 5; k++) {
+        ps_filter_step(&f, 55.0, 60.0 - 0.8 * (double)k, 1000 + k * 7, &ox, &oy, &dt);
+        assert(oy <= prev_y);
+        prev_y = oy;
+    }
+    /* Inject tiny +0.25mm downward sensor tremor while trailing: filtered output must stay bounded between oy and raw y, never jump wildly */
+    double raw_tremor_y = (60.0 - 4.0) + 0.25;
+    double before_y = prev_y;
+    ps_filter_step(&f, 55.0, raw_tremor_y, 1042, &ox, &oy, &dt);
+    assert(fabs(oy - before_y) < 1.0);
 
     printf("test_curve: all assertions passed\n");
     return 0;

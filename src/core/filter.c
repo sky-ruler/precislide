@@ -17,9 +17,9 @@ void ps_filter_init(PsOneEuroFilter *f, PsFilterMode mode, double min_cutoff_hz,
     if (!f) return;
     memset(f, 0, sizeof(*f));
     f->mode = mode;
-    f->min_cutoff_hz = (min_cutoff_hz > 0.1) ? min_cutoff_hz : 3.5;
-    f->beta = (beta >= 0.0) ? beta : 0.08;
-    f->d_cutoff_hz = 1.0;
+    f->min_cutoff_hz = (min_cutoff_hz > 0.1) ? min_cutoff_hz : 12.0;
+    f->beta = (beta >= 0.0) ? beta : 0.15;
+    f->d_cutoff_hz = 2.0;
 }
 
 void ps_filter_reset(PsOneEuroFilter *f, double x, double y, long long t_ms) {
@@ -68,24 +68,10 @@ void ps_filter_step(PsOneEuroFilter *f, double x, double y, long long t_ms,
         return;
     }
 
-    double raw_dx = x - f->prev_raw_x;
-    double raw_dy = y - f->prev_raw_y;
     f->prev_raw_x = x;
     f->prev_raw_y = y;
 
-    /* Signed-reversal guard: snap derivative smoothly without overshoot on quick flips. */
-    if ((raw_dx * f->dx_hat < 0.0 && fabs(raw_dx) > 0.15) ||
-        (raw_dy * f->dy_hat < 0.0 && fabs(raw_dy) > 0.15)) {
-        f->dx_hat = raw_dx / dt;
-        f->dy_hat = raw_dy / dt;
-        f->x_hat = x;
-        f->y_hat = y;
-        if (out_x) *out_x = x;
-        if (out_y) *out_y = y;
-        if (out_dt_sec) *out_dt_sec = dt;
-        return;
-    }
-
+    /* Pure monotonic One-Euro smoothing without discontinuous jumps on micro-tremor. */
     double dx = (x - f->x_hat) / dt;
     double dy = (y - f->y_hat) / dt;
     double ad = calc_alpha(f->d_cutoff_hz, dt);

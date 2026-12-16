@@ -291,12 +291,12 @@ void ps_config_defaults(PrecislideConfig *cfg) {
     cfg->log_level = PS_LOG_INFO;
 
     cfg->filter_mode = PS_FILTER_ONE_EURO;
-    cfg->min_cutoff_hz = 3.5;
-    cfg->beta = 0.08;
-    cfg->audio_scale = SCALE_PERCEPTUAL;
+    cfg->min_cutoff_hz = 12.0;
+    cfg->beta = 0.15;
+    cfg->audio_scale = SCALE_LINEAR;
     cfg->unmute_on = 0; /* up_only */
-    cfg->bright_scale = SCALE_PERCEPTUAL;
-    cfg->min_brightness_pct = 1;
+    cfg->bright_scale = SCALE_LINEAR;
+    cfg->min_brightness_pct = 0;
     cfg->bright_dbus_max_hz = 60;
     cfg->coast_friction = 0.90;
 
@@ -601,6 +601,7 @@ static void sanitize_config(PrecislideConfig *cfg) {
     if (cfg->max_gesture_ms < 200) cfg->max_gesture_ms = 200;
     if (cfg->max_volume_pct < 10) cfg->max_volume_pct = 10;
     if (cfg->max_volume_pct > 150) cfg->max_volume_pct = 150;
+    if (!cfg->allow_cursor_passthrough && cfg->min_brightness_pct < 0) cfg->min_brightness_pct = 0;
     if (cfg->min_brightness_pct < 0) cfg->min_brightness_pct = 0;
     if (cfg->min_brightness_pct > 25) cfg->min_brightness_pct = 25;
     if (cfg->bright_dbus_max_hz < 5) cfg->bright_dbus_max_hz = 5;

@@ -196,46 +196,46 @@ static void slider_apply_delta(DaemonState *st, double norm_d, double dt_sec,
         double dev_pct = ps_scale_to_device(
             (step_pct > 0.5) ? (double)q_pct : st->target_pct,
             st->max_pct, st->cfg->audio_scale, 1.8);
-        double min_raw_diff = (st->audio->native_max > 100 && step_pct <= 0.5) ? 0.12 : 0.99;
-        if (force_flush || fabs(dev_pct - st->last_sent_raw) >= min_raw_diff || q_pct != st->last_sent_int) {
+        int dev_int = (int)llround(dev_pct);
+        if (force_flush || dev_int != st->last_sent_int) {
+            st->last_sent_int = dev_int;
             st->last_sent_raw = dev_pct;
-            st->audio->apply(st->audio, dev_pct, delta_sign);
-        }
-        if ((q_pct != st->last_sent_int || force_flush) && st->osd && !st->osd_silent &&
-            (t_now - st->last_osd_ms) >= 22) {
-            st->last_sent_int = q_pct;
-            st->last_osd_ms = t_now;
-            st->osd->show_volume(st->osd, q_pct, st->osd_icon, st->osd_label);
-        } else if (q_pct != st->last_sent_int) {
-            st->last_sent_int = q_pct;
+            st->audio->apply(st->audio, (double)dev_int, delta_sign);
+            if (st->osd && !st->osd_silent) {
+                st->last_osd_ms = t_now;
+                st->osd->show_volume(st->osd, dev_int, st->osd_icon, st->osd_label);
+            }
         }
     } else if (st->target_kind == PS_TARGET_BRIGHT && st->bright) {
         double dev_pct = ps_scale_to_device(
             (step_pct > 0.5) ? (double)q_pct : st->target_pct,
             st->max_pct, st->cfg->bright_scale, 1.8);
+        int dev_int = (int)llround(dev_pct);
         int raw_capable = (st->bright->native_max > 100 && !st->bright->handles_native_osd && step_pct <= 0.5);
 
         if (raw_capable) {
-            if (force_flush || fabs(dev_pct - st->last_sent_raw) >= 0.05) {
+            if (force_flush || fabs(dev_pct - st->last_sent_raw) >= 0.20) {
                 st->last_sent_raw = dev_pct;
                 st->bright->apply(st->bright, dev_pct);
             }
-            if ((q_pct != st->last_sent_int || force_flush) && st->osd && !st->osd_silent &&
-                (t_now - st->last_osd_ms) >= 22) {
-                st->last_sent_int = q_pct;
+            if ((dev_int != st->last_sent_int || force_flush) && st->osd && !st->osd_silent &&
+                (t_now - st->last_osd_ms) >= 16) {
+                st->last_sent_int = dev_int;
                 st->last_osd_ms = t_now;
-                st->osd->show_brightness(st->osd, q_pct, st->osd_icon, st->osd_label);
+                st->osd->show_brightness(st->osd, dev_int, st->osd_icon, st->osd_label);
+            } else if (dev_int != st->last_sent_int) {
+                st->last_sent_int = dev_int;
             }
         } else {
             long long min_dbus_ms = 1000 / st->cfg->bright_dbus_max_hz;
-            if ((q_pct != st->last_sent_int || force_flush) &&
+            if (dev_int != st->last_sent_int &&
                 (force_flush || (t_now - st->last_bright_dbus_ms) >= min_dbus_ms)) {
-                st->last_sent_int = q_pct;
-                st->last_sent_raw = (double)q_pct;
+                st->last_sent_int = dev_int;
+                st->last_sent_raw = (double)dev_int;
                 st->last_bright_dbus_ms = t_now;
-                st->bright->apply(st->bright, (double)q_pct);
+                st->bright->apply(st->bright, (double)dev_int);
                 if (st->osd && !st->osd_silent && !st->bright->handles_native_osd) {
-                    st->osd->show_brightness(st->osd, q_pct, st->osd_icon, st->osd_label);
+                    st->osd->show_brightness(st->osd, dev_int, st->osd_icon, st->osd_label);
                 }
             }
         }
@@ -599,7 +599,9 @@ int main(int argc, char **argv) {
         }
 
         long long t_now = ps_now_ms();
-        if (cfg.ignore_when_locked && !monitor_only && (t_now - last_lock_check_ms) > 1000) {
+        /* Only query D-Bus session lock state while idle so swipes never stall 40ms mid-frame. */
+        if (cfg.ignore_when_locked && !monitor_only && !st.active &&
+            ge.state == PS_GSTATE_IDLE && (t_now - last_lock_check_ms) > 1000) {
             last_lock_check_ms = t_now;
             rctx.session_locked = ps_ctx_is_session_locked();
         }
@@ -622,10 +624,24 @@ int main(int argc, char **argv) {
                             if (im.devs[i].quad_down || im.devs[i].tool_fingers > 0) {
                                 st.ipc_dev = i;
                                 double cx = 0.0, cy = 0.0;
-                                ps_input_compute_geometry(&im.devs[i], &cx, &cy, NULL, NULL, NULL, NULL, NULL);
-                                ps_filter_reset(&st.ipc_filter, cx, cy, t_now);
-                                st.ipc_prev_x = cx;
-                                st.ipc_prev_y = cy;
+                                if (ps_input_compute_geometry(&im.devs[i], &cx, &cy, NULL, NULL, NULL, NULL, NULL) > 0) {
+                                    if (im.devs[i].quad_down && im.devs[i].anchor_valid &&
+                                        (t_now - im.devs[i].anchor_ms) < 250) {
+                                        double ax = im.devs[i].anchor_x;
+                                        double ay = im.devs[i].anchor_y;
+                                        double d_mm = (cmd.target == PS_TARGET_VOL) ? -(cy - ay) : (cx - ax);
+                                        d_mm *= (double)st.ipc_dir_sign;
+                                        double span_mm = (cfg.curve.ref_span_mm > 1.0) ? cfg.curve.ref_span_mm : 75.0;
+                                        double dt_init = (double)(t_now - im.devs[i].anchor_ms) / 1000.0;
+                                        double nd_init = d_mm / span_mm;
+                                        if (fabs(nd_init) > cfg.min_step_norm) {
+                                            slider_apply_delta(&st, nd_init, dt_init, t_now, 0);
+                                        }
+                                    }
+                                    ps_filter_reset(&st.ipc_filter, cx, cy, t_now);
+                                    st.ipc_prev_x = cx;
+                                    st.ipc_prev_y = cy;
+                                }
                                 break;
                             }
                         }
