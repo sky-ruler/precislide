@@ -55,13 +55,13 @@ jobs:
       matrix:
         include:
           - distro: arch
-            image: archlinux:latest
+            image: mirror.gcr.io/library/archlinux:latest
             install: pacman -Syu --noconfirm gcc make pkgconf dbus pipewire libpulse alsa-lib systemd-libs libevdev ddcutil
           - distro: fedora
-            image: fedora:latest
+            image: quay.io/fedora/fedora:latest
             install: dnf install -y gcc make pkgconf-pkg-config dbus-devel pipewire-devel pulseaudio-libs-devel alsa-lib-devel systemd-devel libevdev-devel libddcutil-devel
           - distro: alpine-musl
-            image: alpine:latest
+            image: mirror.gcr.io/library/alpine:latest
             install: apk add --no-cache gcc musl-dev make pkgconf linux-headers dbus-dev pipewire-dev pulseaudio-dev alsa-lib-dev eudev-dev libevdev-dev
     container:
       image: ${{ matrix.image }}
