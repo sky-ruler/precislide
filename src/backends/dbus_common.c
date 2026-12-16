@@ -2,31 +2,65 @@
 #include "precislide/log.h"
 
 #ifdef PRECISLIDE_HAVE_DBUS
+#include <pthread.h>
 #include <string.h>
 
+static pthread_mutex_t g_bus_mu = PTHREAD_MUTEX_INITIALIZER;
+static int g_threads_inited = 0;
 static DBusConnection *g_session_bus = NULL;
 static DBusConnection *g_system_bus = NULL;
 
 DBusConnection *ps_dbus_get_bus(DBusBusType type) {
+    pthread_mutex_lock(&g_bus_mu);
+    if (!g_threads_inited) {
+        dbus_threads_init_default();
+        g_threads_inited = 1;
+    }
+
     DBusConnection **slot = (type == DBUS_BUS_SYSTEM) ? &g_system_bus : &g_session_bus;
     if (*slot && dbus_connection_get_is_connected(*slot)) {
-        return *slot;
+        DBusConnection *res = *slot;
+        pthread_mutex_unlock(&g_bus_mu);
+        return res;
     }
     if (*slot) {
+        dbus_connection_close(*slot);
         dbus_connection_unref(*slot);
         *slot = NULL;
     }
 
     DBusError err;
     dbus_error_init(&err);
-    *slot = dbus_bus_get(type, &err);
-    if (dbus_error_is_set(&err)) {
+    /* Private connection prevents third-party libs (e.g. libddcutil sleep_watch_thr)
+     * from holding the shared singleton D-Bus I/O lock inside read_write_dispatch(). */
+    *slot = dbus_bus_get_private(type, &err);
+    if (dbus_error_is_set(&err) || !*slot) {
         PS_DBG("D-Bus connect (%s) failed: %s",
-               type == DBUS_BUS_SYSTEM ? "system" : "session", err.message);
+               type == DBUS_BUS_SYSTEM ? "system" : "session",
+               dbus_error_is_set(&err) ? err.message : "unknown");
         dbus_error_free(&err);
         *slot = NULL;
+    } else {
+        dbus_connection_set_exit_on_disconnect(*slot, FALSE);
     }
-    return *slot;
+    DBusConnection *res = *slot;
+    pthread_mutex_unlock(&g_bus_mu);
+    return res;
+}
+
+void ps_dbus_shutdown(void) {
+    pthread_mutex_lock(&g_bus_mu);
+    if (g_session_bus) {
+        dbus_connection_close(g_session_bus);
+        dbus_connection_unref(g_session_bus);
+        g_session_bus = NULL;
+    }
+    if (g_system_bus) {
+        dbus_connection_close(g_system_bus);
+        dbus_connection_unref(g_system_bus);
+        g_system_bus = NULL;
+    }
+    pthread_mutex_unlock(&g_bus_mu);
 }
 
 int ps_dbus_name_has_owner(DBusConnection *conn, const char *service) {

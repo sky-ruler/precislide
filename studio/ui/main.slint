@@ -92,11 +92,13 @@ export component PrecislideStudio inherits Window {
     in-out property <int> selected_rule: 0;
     in property <[TargetChip]> discovered_targets: [];
 
-    // 15s Safety Guard Countdown
+    // 15s Safety Guard Countdown & Setup Snapshot State
     in property <int> revert_countdown_sec: 0;
+    in property <bool> snapshot_active: false;
 
     // Callbacks
     callback toggle_dry_run(bool);
+    callback service_action(string);
     callback curve_param_changed();
     callback apply_feel_preset(string);
     callback add_gesture_rule();
@@ -376,13 +378,31 @@ export component PrecislideStudio inherits Window {
                                 border-color: #FFFFFF;
                             }
 
-                            if root.live_fingers == 0: Text {
-                                text: root.daemon_connected ? "Place fingers on your touchpad to inspect live telemetry"
-                                                            : "Start precislided (precislide-setup install) to stream 140Hz telemetry";
+                            if root.live_fingers == 0 && root.daemon_connected: Text {
+                                text: "Place fingers on your touchpad to inspect live telemetry";
                                 color: Theme.text_muted;
                                 font-size: 12px;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
+                            }
+                            if root.live_fingers == 0 && !root.daemon_connected: VerticalLayout {
+                                alignment: center;
+                                spacing: 10px;
+                                Text {
+                                    text: "precislided engine is currently inactive";
+                                    color: Theme.text_secondary;
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    horizontal-alignment: center;
+                                }
+                                HorizontalLayout {
+                                    alignment: center;
+                                    StudioButton {
+                                        label: "Activate precislide Engine";
+                                        primary: true;
+                                        clicked => { root.service_action("activate"); }
+                                    }
+                                }
                             }
                         }
                     }
@@ -944,6 +964,39 @@ export component PrecislideStudio inherits Window {
                             TogglePill {
                                 label: "Rearm Only After Full Finger Lift (Zero Self-Collision)";
                                 checked <=> root.rearm_after_zero;
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        border-radius: 12px;
+                        background: Theme.bg_well;
+                        border-width: 1px;
+                        border-color: Theme.border_hairline;
+                        VerticalLayout {
+                            padding: 14px;
+                            spacing: 10px;
+                            HorizontalLayout {
+                                alignment: space-between;
+                                Text { text: "Engine Service & Lossless Revert"; color: Theme.text_secondary; font-size: 11px; font-weight: 700; }
+                                Text {
+                                    text: root.snapshot_active ? "Lossless snapshot saved" : "Standalone / No snapshot";
+                                    color: root.snapshot_active ? Theme.emerald : Theme.text_muted;
+                                    font-size: 11px;
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                StudioButton {
+                                    label: root.daemon_connected ? "Restart precislided" : "Activate precislide Engine";
+                                    primary: true;
+                                    clicked => { root.service_action("activate"); }
+                                }
+                                if root.snapshot_active: StudioButton {
+                                    label: "1-Click Revert to Previous Setup";
+                                    danger: true;
+                                    clicked => { root.service_action("revert"); }
+                                }
                             }
                         }
                     }

@@ -1,7 +1,7 @@
 [Unit]
 Description=precislide - Universal Precision Touchpad Gesture & Slider Daemon
 PartOf=graphical-session.target
-After=graphical-session.target pipewire-pulse.service pulseaudio.service
+After=graphical-session.target pipewire.service pipewire-pulse.service pulseaudio.service
 
 [Service]
 Type=simple

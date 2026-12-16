@@ -87,6 +87,7 @@ int ps_ctx_detect_competing_daemons(char *out_buf, size_t out_cap);
 #ifdef PRECISLIDE_HAVE_DBUS
 #include <dbus/dbus.h>
 DBusConnection *ps_dbus_get_bus(DBusBusType type);
+void ps_dbus_shutdown(void);
 int ps_dbus_name_has_owner(DBusConnection *conn, const char *service);
 int ps_dbus_is_available(DBusConnection *conn, const char *service);
 #endif

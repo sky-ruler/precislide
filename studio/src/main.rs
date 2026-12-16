@@ -7,7 +7,11 @@ use curve_math::{build_curve_svg_path, velocity_to_xy};
 use ipc_client::{send_dgram, spawn_ipc_worker, DaemonEvent, StudioCmd};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
+use std::env;
+use std::path::PathBuf;
+use std::process::Command;
 use std::rc::Rc;
+use std::thread;
 use std::time::Duration;
 
 slint::include_modules!();
@@ -61,6 +65,29 @@ fn sync_gestures_to_ui(ui: &PrecislideStudio, cfg: &StudioConfig) {
     ui.set_gesture_rows(ModelRc::new(VecModel::from(rows)));
 }
 
+fn has_active_snapshot() -> bool {
+    let state_home = env::var("XDG_STATE_HOME").unwrap_or_else(|_| {
+        let home = env::var("HOME").unwrap_or_else(|_| "/tmp".into());
+        format!("{}/.local/state", home)
+    });
+    PathBuf::from(state_home).join("precislide").join("installed.flag").exists()
+}
+
+fn find_setup_bin() -> Option<PathBuf> {
+    let home = env::var("HOME").unwrap_or_else(|_| "/tmp".into());
+    let candidates = [
+        PathBuf::from(&home).join(".local/bin/precislide-setup"),
+        PathBuf::from("/usr/local/bin/precislide-setup"),
+        PathBuf::from("/usr/bin/precislide-setup"),
+    ];
+    for c in candidates {
+        if c.exists() {
+            return Some(c);
+        }
+    }
+    None
+}
+
 fn main() -> Result<(), slint::PlatformError> {
     let ui = PrecislideStudio::new()?;
     let (initial_cfg, initial_raw) = load_config();
@@ -74,6 +101,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let st = state.borrow();
         sync_curve_to_ui(&ui, &st.cfg, 0.0);
         sync_gestures_to_ui(&ui, &st.cfg);
+        ui.set_snapshot_active(has_active_snapshot());
     }
 
     let (cmd_tx, ev_rx) = spawn_ipc_worker();
@@ -334,6 +362,53 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         ui.on_quick_test_target(move |cmd| {
             send_dgram(&cmd);
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        ui.on_service_action(move |action| {
+            let act = action.to_string();
+            let ui_w = ui_weak.clone();
+            if let Some(u) = ui_weak.upgrade() {
+                u.set_status_banner(SharedString::from(format!("Running '{}'...", act)));
+            }
+            thread::spawn(move || {
+                let res_msg = match act.as_str() {
+                    "revert" => {
+                        if let Some(setup) = find_setup_bin() {
+                            match Command::new(setup).arg("revert").output() {
+                                Ok(o) if o.status.success() => "Reverted to original setup cleanly".to_string(),
+                                Ok(o) => format!("Revert failed: {}", String::from_utf8_lossy(&o.stderr).trim()),
+                                Err(e) => format!("Revert error: {}", e),
+                            }
+                        } else {
+                            let _ = Command::new("systemctl").args(["--user", "stop", "precislided.service"]).status();
+                            "Stopped precislided.service".to_string()
+                        }
+                    }
+                    _ => {
+                        if let Some(setup) = find_setup_bin() {
+                            match Command::new(&setup).arg("install").output() {
+                                Ok(o) if o.status.success() => "precislided engine activated!".to_string(),
+                                _ => {
+                                    let _ = Command::new("systemctl").args(["--user", "restart", "precislided.service"]).status();
+                                    "Started precislided systemd user service".to_string()
+                                }
+                            }
+                        } else {
+                            let _ = Command::new("systemctl").args(["--user", "enable", "--now", "precislided.service"]).status();
+                            "Started precislided systemd user service".to_string()
+                        }
+                    }
+                };
+                let snap = has_active_snapshot();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(u) = ui_w.upgrade() {
+                        u.set_snapshot_active(snap);
+                        u.set_status_banner(res_msg.into());
+                    }
+                });
+            });
         });
     }
 

@@ -14,6 +14,7 @@
 #include <errno.h>
 #include <math.h>
 #include <poll.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,6 +25,7 @@ typedef struct {
     const PrecislideConfig *cfg;
     PsAudioBackend *audio;
     PsBrightBackend *bright;
+    pthread_mutex_t ext_mu;
     PsBrightBackend *bright_ext;
     PsBrightBackend *bright_kbd;
     PsOsdBackend *osd;
@@ -100,14 +102,33 @@ static void print_usage(const char *argv0) {
 enum {
     WORKER_JOB_DDC_BRIGHT = 0,
     WORKER_JOB_KBD_BRIGHT = 1,
-    WORKER_JOB_MPRIS_SEEK = 2
+    WORKER_JOB_MPRIS_SEEK = 2,
+    WORKER_JOB_INIT_DDC   = 3
 };
+
+static PsBrightBackend *get_bright_ext(DaemonState *st) {
+    if (!st) return NULL;
+    pthread_mutex_lock(&st->ext_mu);
+    PsBrightBackend *b = st->bright_ext;
+    pthread_mutex_unlock(&st->ext_mu);
+    return b;
+}
 
 static void async_worker_cb(void *ctx, int job_type, int value) {
     DaemonState *st = (DaemonState *)ctx;
     if (!st) return;
-    if (job_type == WORKER_JOB_DDC_BRIGHT && st->bright_ext && st->bright_ext->apply) {
-        st->bright_ext->apply(st->bright_ext, (double)value);
+    if (job_type == WORKER_JOB_INIT_DDC) {
+        PsBrightBackend *next = ps_bright_select_ext(st->cfg);
+        pthread_mutex_lock(&st->ext_mu);
+        PsBrightBackend *old = st->bright_ext;
+        st->bright_ext = next;
+        pthread_mutex_unlock(&st->ext_mu);
+        if (old) old->destroy(old);
+        return;
+    }
+    if (job_type == WORKER_JOB_DDC_BRIGHT) {
+        PsBrightBackend *b = get_bright_ext(st);
+        if (b && b->apply) b->apply(b, (double)value);
     } else if (job_type == WORKER_JOB_KBD_BRIGHT && st->bright_kbd && st->bright_kbd->apply) {
         st->bright_kbd->apply(st->bright_kbd, (double)value);
     } else if (job_type == WORKER_JOB_MPRIS_SEEK) {
@@ -175,7 +196,8 @@ static int slider_begin(DaemonState *st, PsTargetKind target, const char *custom
         max_p = (rule && rule->max_val > 0.0) ? rule->max_val : 100.0;
         cur = ps_scale_from_device(cur, max_p, st->cfg->bright_scale, 1.8);
     } else if (target == PS_TARGET_BRIGHT_EXT) {
-        if (!st->bright_ext || st->bright_ext->fetch(st->bright_ext, &cur) != 0) return -1;
+        PsBrightBackend *b = get_bright_ext(st);
+        if (!b || b->fetch(b, &cur) != 0) return -1;
     } else if (target == PS_TARGET_KBD_BRIGHT) {
         if (!st->bright_kbd || st->bright_kbd->fetch(st->bright_kbd, &cur) != 0) return -1;
     } else if (target == PS_TARGET_MEDIA_SCRUB) {
@@ -309,7 +331,7 @@ static void slider_apply_delta(DaemonState *st, double norm_d, double dt_sec,
                 }
             }
         }
-    } else if (st->target_kind == PS_TARGET_BRIGHT_EXT && st->bright_ext) {
+    } else if (st->target_kind == PS_TARGET_BRIGHT_EXT && get_bright_ext(st)) {
         if (q_pct != st->last_sent_int) {
             st->last_sent_int = q_pct;
             st->last_sent_raw = (double)q_pct;
@@ -482,8 +504,9 @@ static void build_targets_json(const StreamHandlerCtx *sh, char *buf, size_t cap
         mfirst = 0;
     }
     PsMonitorEntry mons[8];
-    int mc = (st->bright_ext && st->bright_ext->list_monitors)
-             ? st->bright_ext->list_monitors(st->bright_ext, mons, 8) : 0;
+    PsBrightBackend *bext = get_bright_ext(st);
+    int mc = (bext && bext->list_monitors)
+             ? bext->list_monitors(bext, mons, 8) : 0;
     for (int i = 0; i < mc && off + 128 < cap; i++) {
         off += (size_t)snprintf(buf + off, cap - off, "%s{\"id\":\"%s\",\"label\":\"",
                                 mfirst ? "" : ",", mons[i].id);
@@ -516,6 +539,7 @@ static void stream_line_cb(void *ctx, PsIpcStreamClient *cli, const char *line) 
         char resp[640];
         char peers[128] = "";
         int peer_cnt = ps_ctx_detect_competing_daemons(peers, sizeof(peers));
+        PsBrightBackend *bext = get_bright_ext(sh->st);
         int n = snprintf(resp, sizeof(resp),
                          "{\"op\":\"hello\",\"version\":\"%s\",\"mode\":\"%s\","
                          "\"audio\":\"%s\",\"bright\":\"%s\",\"bright_ext\":\"%s\","
@@ -526,7 +550,7 @@ static void stream_line_cb(void *ctx, PsIpcStreamClient *cli, const char *line) 
                          sh->eff_mode == PS_MODE_IPC_ONLY ? "ipc_only" : "standalone",
                          sh->st->audio ? sh->st->audio->name : "none",
                          sh->st->bright ? sh->st->bright->name : "none",
-                         sh->st->bright_ext ? sh->st->bright_ext->name : "none",
+                         bext ? bext->name : "probing",
                          sh->st->bright_kbd ? sh->st->bright_kbd->name : "none",
                          sh->st->osd ? sh->st->osd->name : "none",
                          sh->im->count,
@@ -739,14 +763,6 @@ int main(int argc, char **argv) {
     if (!monitor_only) {
         lock_fd = ps_ipc_acquire_lock(cfg.lock_path);
         if (lock_fd < 0) return 1;
-        sfd = ps_ipc_server_open(cfg.socket_path);
-        if (sfd < 0) {
-            ps_ipc_release_lock(lock_fd, cfg.lock_path);
-            return 1;
-        }
-        char spath[108] = "";
-        ps_ipc_derive_stream_path(cfg.socket_path, spath, sizeof(spath));
-        if (spath[0]) ps_ipc_stream_open(&stream_hub, spath);
     }
 
     PsInputManager im;
@@ -764,6 +780,7 @@ int main(int argc, char **argv) {
     }
 
     DaemonState st = {0};
+    pthread_mutex_init(&st.ext_mu, NULL);
     st.cfg = &cfg;
     st.stream_hub = &stream_hub;
     PsActionDispatcher actions = {0};
@@ -772,12 +789,34 @@ int main(int argc, char **argv) {
         ps_actions_init(&actions);
         st.audio = ps_audio_select(&cfg);
         st.bright = ps_bright_select(&cfg);
-        st.bright_ext = ps_bright_select_ext(&cfg);
         st.bright_kbd = ps_bright_select_kbd(&cfg);
         st.osd = ps_osd_select(&cfg);
         st.worker = ps_worker_create(async_worker_cb, &st);
+        if (st.worker) ps_worker_submit(st.worker, WORKER_JOB_INIT_DDC, 0);
     }
     st.actions = &actions;
+
+    /* Open IPC sockets only after fast init completes so poll() responds in < 5ms. */
+    if (!monitor_only) {
+        sfd = ps_ipc_server_open(cfg.socket_path);
+        if (sfd < 0) {
+            ps_ctx_destroy();
+            ps_actions_destroy(&actions);
+            if (st.worker) ps_worker_destroy(st.worker);
+            if (st.audio) st.audio->destroy(st.audio);
+            if (st.bright) st.bright->destroy(st.bright);
+            if (st.bright_ext) st.bright_ext->destroy(st.bright_ext);
+            if (st.bright_kbd) st.bright_kbd->destroy(st.bright_kbd);
+            if (st.osd) st.osd->destroy(st.osd);
+            pthread_mutex_destroy(&st.ext_mu);
+            ps_input_destroy(&im);
+            ps_ipc_release_lock(lock_fd, cfg.lock_path);
+            return 1;
+        }
+        char spath[108] = "";
+        ps_ipc_derive_stream_path(cfg.socket_path, spath, sizeof(spath));
+        if (spath[0]) ps_ipc_stream_open(&stream_hub, spath);
+    }
 
     PsGestureEngine ge;
     ps_gesture_init(&ge, &cfg);
@@ -805,7 +844,6 @@ int main(int argc, char **argv) {
                 ps_gesture_reset(&ge, &next_cfg);
                 if (st.audio) st.audio->destroy(st.audio);
                 if (st.bright) st.bright->destroy(st.bright);
-                if (st.bright_ext) st.bright_ext->destroy(st.bright_ext);
                 if (st.bright_kbd) st.bright_kbd->destroy(st.bright_kbd);
                 if (st.osd) st.osd->destroy(st.osd);
                 cfg = next_cfg;
@@ -813,9 +851,9 @@ int main(int argc, char **argv) {
                 for (int i = 0; i < im.count; i++) ps_input_apply_device_config(&im.devs[i], &cfg);
                 st.audio = ps_audio_select(&cfg);
                 st.bright = ps_bright_select(&cfg);
-                st.bright_ext = ps_bright_select_ext(&cfg);
                 st.bright_kbd = ps_bright_select_kbd(&cfg);
                 st.osd = ps_osd_select(&cfg);
+                if (st.worker) ps_worker_submit(st.worker, WORKER_JOB_INIT_DDC, 0);
                 PS_INFO("Transactional reload succeeded");
             } else {
                 PS_ERR("Reload aborted; invalid config preserved active state:\n%s", rep);
@@ -1109,7 +1147,11 @@ int main(int argc, char **argv) {
         if (st.bright_kbd) st.bright_kbd->destroy(st.bright_kbd);
         if (st.osd) st.osd->destroy(st.osd);
         ps_ipc_stream_close(&stream_hub);
+#ifdef PRECISLIDE_HAVE_DBUS
+        ps_dbus_shutdown();
+#endif
     }
+    pthread_mutex_destroy(&st.ext_mu);
     ps_input_destroy(&im);
     ps_ipc_server_close(sfd, monitor_only ? NULL : cfg.socket_path);
     ps_ipc_release_lock(lock_fd, monitor_only ? NULL : cfg.lock_path);

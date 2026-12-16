@@ -25,6 +25,8 @@ jobs:
         run: |
           make CC=${{ matrix.cc }} CFLAGS="-O2 -Wall -Wextra -Wpedantic -Werror -std=c11 -D_POSIX_C_SOURCE=200809L" test
           ./build/precislided --bench 200000
+      - name: Run everyday-user install -> live IPC v2 -> revert E2E test
+        run: bash ./tests/test_everyday_user.sh
 
   sanitizers-asan-ubsan:
     runs-on: ubuntu-latest

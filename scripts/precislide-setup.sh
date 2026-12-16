@@ -7,6 +7,9 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEFAULT_REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+if [[ ! -f "${DEFAULT_REPO_DIR}/Makefile" && -f "${XDG_DATA_HOME:-$HOME/.local/share}/precislide-src/Makefile" ]]; then
+    DEFAULT_REPO_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/precislide-src"
+fi
 
 PREFIX="${PRECISLIDE_PREFIX:-$HOME/.local}"
 BINDIR="${PREFIX}/bin"
@@ -86,6 +89,7 @@ cmd_install() {
         backup_file "${CFG_HOME}/fusuma/config.yml" "config/fusuma/config.yml"
         backup_file "${SYSTEMD_USER_DIR}/precislided.service" "systemd/precislided.service"
         backup_file "${SYSTEMD_USER_DIR}/gesture-sliderd.service" "systemd/gesture-sliderd.service"
+        backup_file "${BINDIR}/precislide" "bin/precislide"
         backup_file "${BINDIR}/precislided" "bin/precislided"
         backup_file "${BINDIR}/precislide-ctl" "bin/precislide-ctl"
         backup_file "${BINDIR}/precislide-studio" "bin/precislide-studio"
@@ -240,6 +244,7 @@ cmd_revert() {
     restore_or_remove "config/fusuma/config.yml" "${CFG_HOME}/fusuma/config.yml"
     restore_or_remove "systemd/precislided.service" "${SYSTEMD_USER_DIR}/precislided.service"
     restore_or_remove "systemd/gesture-sliderd.service" "${SYSTEMD_USER_DIR}/gesture-sliderd.service"
+    restore_or_remove "bin/precislide" "${BINDIR}/precislide"
     restore_or_remove "bin/precislided" "${BINDIR}/precislided"
     restore_or_remove "bin/precislide-ctl" "${BINDIR}/precislide-ctl"
     restore_or_remove "bin/precislide-studio" "${BINDIR}/precislide-studio"

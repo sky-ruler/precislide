@@ -105,7 +105,7 @@ TEST_BINS := \
 	$(BUILD_DIR)/test_input \
 	$(BUILD_DIR)/test_ipc_v2
 
-.PHONY: all test bench studio studio-test install install-studio install-udev uninstall clean
+.PHONY: all test bench e2e studio studio-test install install-studio install-udev uninstall clean
 
 all: $(DAEMON_BIN) $(CTL_BIN)
 
@@ -146,6 +146,9 @@ test: $(TEST_BINS)
 bench: $(DAEMON_BIN)
 	./$(DAEMON_BIN) --bench 100000
 
+e2e: all
+	bash ./tests/test_everyday_user.sh
+
 studio:
 	$(CARGO) build --release --manifest-path studio/Cargo.toml
 
@@ -155,13 +158,14 @@ studio-test:
 install-studio: studio
 	install -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(PREFIX)/share/applications
 	install -m 0755 $(STUDIO_BIN) $(DESTDIR)$(BINDIR)/precislide-studio
-	install -m 0644 packaging/xdg/precislide-studio.desktop $(DESTDIR)$(PREFIX)/share/applications/precislide-studio.desktop0
+	install -m 0644 packaging/xdg/precislide-studio.desktop $(DESTDIR)$(PREFIX)/share/applications/precislide-studio.desktop
 
 install: all
 	install -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(DATADIR) $(DESTDIR)$(SYSTEMD_USER_DIR)
 	install -m 0755 $(DAEMON_BIN) $(DESTDIR)$(BINDIR)/precislided
 	install -m 0755 $(CTL_BIN) $(DESTDIR)$(BINDIR)/precislide-ctl
 	install -m 0755 scripts/precislide-setup.sh $(DESTDIR)$(BINDIR)/precislide-setup
+	install -m 0755 scripts/precislide-cli.sh $(DESTDIR)$(BINDIR)/precislide
 	install -m 0644 presets/config.toml.example $(DESTDIR)$(DATADIR)/config.toml.example
 	sed 's|@BINDIR@|$(BINDIR)|g' packaging/systemd/precislided.service > $(BUILD_DIR)/precislided.service
 	install -m 0644 $(BUILD_DIR)/precislided.service $(DESTDIR)$(SYSTEMD_USER_DIR)/precislided.service
@@ -171,8 +175,9 @@ install-udev:
 	install -m 0644 packaging/udev/90-precislide.rules $(DESTDIR)$(UDEV_RULES_DIR)/90-precislide.rules
 
 uninstall:
-	rm -f $(DESTDIR)$(BINDIR)/precislided $(DESTDIR)$(BINDIR)/precislide-ctl $(DESTDIR)$(BINDIR)/precislide-setup
+	rm -f $(DESTDIR)$(BINDIR)/precislide $(DESTDIR)$(BINDIR)/precislided $(DESTDIR)$(BINDIR)/precislide-ctl $(DESTDIR)$(BINDIR)/precislide-setup $(DESTDIR)$(BINDIR)/precislide-studio
 	rm -f $(DESTDIR)$(SYSTEMD_USER_DIR)/precislided.service
+	rm -f $(DESTDIR)$(PREFIX)/share/applications/precislide-studio.desktop
 	rm -rf $(DESTDIR)$(DATADIR)
 
 clean:

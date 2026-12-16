@@ -1,6 +1,6 @@
 [package]
 name = "precislide-studio"
-version = "0.5.0"
+version = "0.5.1"
 edition = "2021"
 description = "Artistic zero-bloat GPU telemetry console and customization studio for precislide"
 license = "MIT"

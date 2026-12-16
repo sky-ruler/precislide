@@ -12,6 +12,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Golden hardware trace corpus + `libFuzzer` CI targets + `1,000x` `SIGHUP` leak soak gate
 - Multi-distro `.deb`, `.rpm`, `APKBUILD`, `flake.nix`, and standalone `precislide-studio` release artifacts
 
+## [0.5.1] - 2026-12-17
+
+### Added
+- **Everyday-User One-Line Installer & Launcher (`scripts/install.sh`, `scripts/precislide-cli.sh`)**:
+  - Added `curl -fsSL ... | bash` / local repo one-line installer (`scripts/install.sh`) that builds or fetches prebuilt `precislide-studio` binaries, installs `precislide`, `precislided`, `precislide-ctl`, and `precislide-setup`, backs up prior setups losslessly, and prints udev/input group instructions when device permissions are missing
+  - Added unified `precislide` CLI entrypoint (`precislide` -> opens `precislide-studio`; supports `install`, `revert`, `doctor`, `status`, `targets`, `ping`, `reload`, `start`, `stop` and preserves `-s`/`-c`/`-d` flags cleanly before subcommands)
+  - Added in-app 1-click **"Activate precislide Engine"** and **"1-Click Revert to Previous Setup"** controls directly inside `precislide-studio`
+  - Added `make e2e` / [`tests/test_everyday_user.sh`](tests/test_everyday_user.sh) simulating an isolated fresh Linux user install -> live daemon/Wayland Studio connection -> `AF_UNIX` IPC v2 check -> lossless `revert`
+
+### Fixed
+- **Real-world `libddcutil` + `libdbus-1` `futex_wait` deadlock & startup stall (`src/backends/dbus_common.c`, `src/daemon/main.c`)**:
+  - Replaced shared `dbus_bus_get()` with thread-safe `dbus_threads_init_default()` + `dbus_bus_get_private()` under a connection mutex so `libddcutil`'s internal `sleep_watch_thr` poll loop can no longer starve main-thread `logind` lock/brightness queries
+  - Offloaded slow `ddca_get_display_info_list2()` monitor enumeration (`~600ms`) onto Worker Thread 2 (`WORKER_JOB_INIT_DDC`) and moved IPC socket binding (`precislide.sock` / `precislide-ctl.sock`) right after fast initialization
+  - Fixed `Makefile` `install-studio` `.desktop` filename typo and added PipeWire/PulseAudio ordering in `precislided.service`
+
 ## [0.5.0] - 2026-12-17
 
 ### Added
