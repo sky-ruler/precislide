@@ -92,20 +92,31 @@ Every combination of `(type, fingers, direction, edge)` can be bound, tuned, inv
 mode = "standalone"          # standalone | hybrid | ipc_only
 profile = "auto"             # auto | kde | gnome | hyprland | sway | xfce | generic | custom
 settle_window_ms = 30
+click_stabilize_ms = 40
+rearm_after_zero = true
 tap_max_ms = 220
 tap_max_travel_mm = 4.0
 swipe_threshold_mm = 6.0
 pinch_threshold_ratio = 0.14
 edge_guard_mm = 5.0
 typing_guard_ms = 250
+ignore_when_locked = true
+allow_two_finger = false     # Opt-in guard so 2F scroll/zoom isn't broken by accident
 
 [smoothness]
 filter = "one_euro"          # none | one_euro
 min_cutoff_hz = 3.5
 beta = 0.08
 audio_scale = "perceptual"   # perceptual | linear
+unmute_on = "up_only"        # up_only | always | never
 bright_scale = "perceptual"  # perceptual | linear
+min_brightness_pct = 1       # Prevent accidental 0% OLED/eDP blackout
+bright_dbus_max_hz = 60
 momentum_coast = false
+
+[backends]
+alsa_card = "auto"           # auto | default | hw:0 | hw:1
+# Also supports per-device blocks: [device."Magic Trackpad"] invert_x = true, swap_xy = false
 
 [[gesture]]
 id = "vol_4f"
@@ -159,6 +170,9 @@ command = "systemctl suspend"
 ```
 
 ### Companion CLI Diagnostics
-- `precislided --probe`: Inspect touchpads, physical dimensions, `uinput` permissions, audio/brightness/OSD backends, active DE profile.
-- `precislided --monitor`: Live color/clean terminal HUD displaying active MT slots, physical mm coordinates, filtered velocity, classified gesture, and matched `[[gesture]]` rule ID—without triggering actions (`--dry-run`).
+- `precislided --probe`: Inspect touchpads, Semi-MT/Type-A flags, `absinfo.resolution`, `/dev/uinput` permissions, audio/brightness/OSD backends, and active DE profile.
+- `precislided --doctor`: Detect compositor gesture collisions (GNOME 3F gestures, KWin 4F gestures, missing `uinput`/backlight ACLs, startup D-Bus activation state) and print targeted fixes.
+- `precislided --monitor`: Live terminal HUD displaying active MT slots, physical mm coordinates, filtered velocity, classified gesture, and matched `[[gesture]]` rule ID (`--dry-run`).
 - `precislided --bench <trace.bin>`: Deterministic latency & velocity-curve benchmark against recorded `evdev` traces.
+
+*(See [docs/EDGE_CASES_AND_HARDENING.md](EDGE_CASES_AND_HARDENING.md) for the complete register of `SYN_DROPPED`, Semi-MT/Type-A, clickpad wobble, boot-race lazy re-probe, D-Bus activatable OSD, and UID socket isolation rules.)*

@@ -68,10 +68,10 @@ Ordered auto-probe ensures instant zero-root adjustment everywhere:
 
 | Environment | Integration Method | Status |
 | --- | --- | --- |
-| **KDE Plasma 6 Wayland** | `InputActions` (`on: begin` / `on: end_cancel`) | **Implemented (v0.1 preset)** |
-| **Hyprland / Sway / Niri / Wayfire / COSMIC** | Compositor gesture plugin/bindings OR `libinput-gestures` / `fusuma` OR Standalone Mode | Presets planned (v0.2); Standalone (v0.3) |
-| **GNOME (Wayland / X11)** | `touchegg` / `fusuma` / `libinput-gestures` OR Standalone Mode | Planned (v0.2–v0.3) |
-| **X11 Desktops (XFCE, i3, bspwm, Cinnamon, MATE)** | `touchegg` / `libinput-gestures` OR Standalone Mode | Planned (v0.2–v0.3) |
+| **KDE Plasma 6 Wayland** | `InputActions` preset (**Implemented v0.1**); `hybrid` / Standalone (v0.3) | **Implemented** |
+| **Hyprland / Sway / Niri / Wayfire / COSMIC** | `libinput-gestures` / Hyprland preset (**Implemented v0.2**); Built-in Standalone (v0.3) | **Presets v0.2 / Standalone v0.3** |
+| **GNOME (Wayland / X11)** | `libinput-gestures` / `fusuma` presets (**Implemented v0.2**); Standalone `uinput` (v0.3) | **Presets v0.2 / Standalone v0.3** |
+| **X11 Desktops (XFCE, i3, bspwm, Cinnamon, MATE)** | `libinput-gestures` / `fusuma` presets (**Implemented v0.2**); Standalone (v0.3) | **Presets v0.2 / Standalone v0.3** |
 
 ---
 
@@ -79,6 +79,6 @@ Ordered auto-probe ensures instant zero-root adjustment everywhere:
 
 | Category | Targets | Packaging / Build Plan |
 | --- | --- | --- |
-| **Distros** | Arch, CachyOS, EndeavourOS, Debian, Ubuntu, Linux Mint, Pop!\_OS, Fedora, RHEL/CentOS, openSUSE, Void, Alpine, Gentoo, NixOS | Standard `meson`/`CMake` build with optional `pkg-config` backend detection (`libpulse`, `libdbus-1`, `libasound`, `libpipewire-0.3`) |
+| **Distros** | Arch, CachyOS, EndeavourOS, Debian, Ubuntu, Linux Mint, Pop!\_OS, Fedora, RHEL/CentOS, openSUSE, Void, Alpine (`musl`), Gentoo, NixOS, Silverblue/Bazzite | Portable C11 + `Makefile` (**Implemented v0.2**; CI covers Ubuntu/Arch/Fedora/Alpine `musl`); Meson + templated prefixes (v0.3) |
 | **Init Systems** | `systemd --user` (v0.1 provided), OpenRC, `runit`, `s6`, `dinit`, XDG `.desktop` autostart | Service templates under `packaging/` |
 | **Distro Packages** | Arch AUR `PKGBUILD`, `.deb`, `.rpm`, Nix flake, Void template, Alpine `APKBUILD` | Planned in v1.0 |
