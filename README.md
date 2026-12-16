@@ -39,11 +39,21 @@ make test
 ./build/precislided --probe
 ```
 
-### 3. Install & Enable
+### 3. Safe Try-and-Revert Install (Recommended)
+
+Try `precislide` risk-free—`precislide-setup` snapshots your existing configs & user services first and adds a **1-click desktop launcher (`Revert precislide Setup`)** + CLI revert command:
+
+```bash
+./scripts/precislide-setup.sh install   # snapshots original configs -> installs -> enables service
+precislide-setup status                 # inspect active snapshot & service state
+precislide-setup revert                 # restores exact pre-install configs, binaries & services
+```
+
+Or install manually:
 
 ```bash
 sudo make install
-sudo make install-udev   # passive uaccess touchpad rule + video backlight rule
+sudo make install-udev   # passive uaccess touchpad + /dev/uinput + video backlight rules
 systemctl --user daemon-reload
 systemctl --user enable --now precislided.service
 precislide-ctl status

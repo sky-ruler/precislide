@@ -112,6 +112,7 @@ install: all
 	install -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(DATADIR) $(DESTDIR)$(SYSTEMD_USER_DIR)
 	install -m 0755 $(DAEMON_BIN) $(DESTDIR)$(BINDIR)/precislided
 	install -m 0755 $(CTL_BIN) $(DESTDIR)$(BINDIR)/precislide-ctl
+	install -m 0755 scripts/precislide-setup.sh $(DESTDIR)$(BINDIR)/precislide-setup
 	install -m 0644 presets/config.toml.example $(DESTDIR)$(DATADIR)/config.toml.example
 	sed 's|@BINDIR@|$(BINDIR)|g' packaging/systemd/precislided.service > $(BUILD_DIR)/precislided.service
 	install -m 0644 $(BUILD_DIR)/precislided.service $(DESTDIR)$(SYSTEMD_USER_DIR)/precislided.service
@@ -121,7 +122,7 @@ install-udev:
 	install -m 0644 packaging/udev/90-precislide.rules $(DESTDIR)$(UDEV_RULES_DIR)/90-precislide.rules
 
 uninstall:
-	rm -f $(DESTDIR)$(BINDIR)/precislided $(DESTDIR)$(BINDIR)/precislide-ctl
+	rm -f $(DESTDIR)$(BINDIR)/precislided $(DESTDIR)$(BINDIR)/precislide-ctl $(DESTDIR)$(BINDIR)/precislide-setup
 	rm -f $(DESTDIR)$(SYSTEMD_USER_DIR)/precislided.service
 	rm -rf $(DESTDIR)$(DATADIR)
 

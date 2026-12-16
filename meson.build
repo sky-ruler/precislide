@@ -77,6 +77,12 @@ executable('precislide-ctl',
   install: true
 )
 
+install_data('scripts/precislide-setup.sh',
+  rename: 'precislide-setup',
+  install_dir: get_option('bindir'),
+  install_mode: 'rwxr-xr-x'
+)
+
 if get_option('tests')
   test_curve = executable('test_curve', files('tests/test_curve.c', 'src/core/curve.c', 'src/core/filter.c', 'src/core/log.c'), include_directories: inc, dependencies: [m_dep])
   test_config = executable('test_config', files('tests/test_config.c', 'src/config/config.c', 'src/core/curve.c', 'src/core/log.c', 'src/actions/uinput_device.c'), include_directories: inc, dependencies: [m_dep])
