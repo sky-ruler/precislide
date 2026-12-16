@@ -15,6 +15,13 @@
 
 #define TEST_BIT(arr, bit) (((arr)[(bit) / 8] >> ((bit) % 8)) & 1)
 
+/* musl declares POSIX ioctl(int, int, ...); glibc uses unsigned long. */
+#ifdef __GLIBC__
+#define PS_IOCTL(fd, req, arg) ioctl((fd), (unsigned long)(req), (arg))
+#else
+#define PS_IOCTL(fd, req, arg) ioctl((fd), (int)(unsigned int)(req), (arg))
+#endif
+
 static int dev_already_open(const InputManager *im, const char *path) {
     for (int i = 0; i < im->count; i++) {
         if (strcmp(im->devs[i].path, path) == 0) return 1;
@@ -28,10 +35,10 @@ static int probe_evdev_touchpad(int fd, const char *path, const char *filter, To
     unsigned char keybit[(KEY_MAX / 8) + 1] = {0};
     unsigned char propbit[(INPUT_PROP_MAX / 8) + 1] = {0};
 
-    if (ioctl(fd, EVIOCGBIT(0, sizeof(evbit)), evbit) < 0) return -1;
+    if (PS_IOCTL(fd, EVIOCGBIT(0, sizeof(evbit)), evbit) < 0) return -1;
     if (!TEST_BIT(evbit, EV_ABS) || !TEST_BIT(evbit, EV_KEY)) return -1;
 
-    if (ioctl(fd, EVIOCGBIT(EV_ABS, sizeof(absbit)), absbit) < 0) return -1;
+    if (PS_IOCTL(fd, EVIOCGBIT(EV_ABS, sizeof(absbit)), absbit) < 0) return -1;
     if (!TEST_BIT(absbit, ABS_MT_POSITION_X) ||
         !TEST_BIT(absbit, ABS_MT_POSITION_Y) ||
         !TEST_BIT(absbit, ABS_MT_SLOT) ||
@@ -39,8 +46,8 @@ static int probe_evdev_touchpad(int fd, const char *path, const char *filter, To
         return -1;
     }
 
-    if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(keybit)), keybit) < 0) return -1;
-    if (ioctl(fd, EVIOCGPROP(sizeof(propbit)), propbit) < 0) {
+    if (PS_IOCTL(fd, EVIOCGBIT(EV_KEY, sizeof(keybit)), keybit) < 0) return -1;
+    if (PS_IOCTL(fd, EVIOCGPROP(sizeof(propbit)), propbit) < 0) {
         memset(propbit, 0, sizeof(propbit));
     }
 
@@ -51,7 +58,7 @@ static int probe_evdev_touchpad(int fd, const char *path, const char *filter, To
     }
 
     char name[128] = "Unknown Touchpad";
-    if (ioctl(fd, EVIOCGNAME(sizeof(name)), name) < 0) {
+    if (PS_IOCTL(fd, EVIOCGNAME(sizeof(name)), name) < 0) {
         snprintf(name, sizeof(name), "Unknown Touchpad");
     }
 
@@ -62,8 +69,8 @@ static int probe_evdev_touchpad(int fd, const char *path, const char *filter, To
     }
 
     struct input_absinfo abs_x = {0}, abs_y = {0};
-    if (ioctl(fd, EVIOCGABS(ABS_MT_POSITION_X), &abs_x) < 0 ||
-        ioctl(fd, EVIOCGABS(ABS_MT_POSITION_Y), &abs_y) < 0) {
+    if (PS_IOCTL(fd, EVIOCGABS(ABS_MT_POSITION_X), &abs_x) < 0 ||
+        PS_IOCTL(fd, EVIOCGABS(ABS_MT_POSITION_Y), &abs_y) < 0) {
         return -1;
     }
     if (abs_x.maximum <= abs_x.minimum || abs_y.maximum <= abs_y.minimum) return -1;

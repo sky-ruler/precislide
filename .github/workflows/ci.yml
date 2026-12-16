@@ -49,6 +49,7 @@ jobs:
   distro-containers:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         include:
           - distro: arch
