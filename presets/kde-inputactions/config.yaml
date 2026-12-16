@@ -1,6 +1,6 @@
 # InputActions 0.9.2+ configuration preset for KDE Plasma 6 Wayland
-# Continuous evdev velocity-accelerated sliders via precislide (v0.1: gesture-sliderd)
-# Update the gesture-ctl path below if installed to ~/.local/bin instead of /usr/local/bin.
+# Continuous evdev velocity-accelerated sliders via precislide
+# Update /usr/local/bin/precislide-ctl if installed to ~/.local/bin instead.
 
 device_rules:
   - conditions: $touchpad
@@ -75,9 +75,9 @@ touchpad:
       direction: up_down
       actions:
         - on: begin
-          command: /usr/local/bin/gesture-ctl start vol
+          command: /usr/local/bin/precislide-ctl start vol
         - on: end_cancel
-          command: /usr/local/bin/gesture-ctl stop
+          command: /usr/local/bin/precislide-ctl stop
 
     # 4-Finger Swipe Left/Right -> Continuous Velocity-Accelerated Brightness Slider
     - type: swipe
@@ -85,9 +85,9 @@ touchpad:
       direction: left_right
       actions:
         - on: begin
-          command: /usr/local/bin/gesture-ctl start bright
+          command: /usr/local/bin/precislide-ctl start bright
         - on: end_cancel
-          command: /usr/local/bin/gesture-ctl stop
+          command: /usr/local/bin/precislide-ctl stop
 
     # 4-Finger Pinch In / Out -> Desktop Grid View / Overview
     - type: pinch
@@ -104,7 +104,7 @@ touchpad:
         - on: begin
           plasma_shortcut: kwin,Overview
 
-    # 4-Finger Tap -> Play/Pause Media (requires user in 'input' group)
+    # 4-Finger Tap -> Play/Pause Media (requires input group or uaccess udev rule)
     - type: tap
       fingers: 4
       actions:

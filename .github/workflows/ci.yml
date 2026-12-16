@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-full-gcc-clang:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        cc: [ gcc, clang ]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dev dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libdbus-1-dev libpulse-dev libasound2-dev pkg-config
+      - name: Build strict C11 (full backends)
+        run: make CC=${{ matrix.cc }} CFLAGS="-O2 -Wall -Wextra -Wpedantic -Werror -std=c11 -D_POSIX_C_SOURCE=200809L"
+      - name: Run unit tests
+        run: make CC=${{ matrix.cc }} CFLAGS="-O2 -Wall -Wextra -Wpedantic -Werror -std=c11 -D_POSIX_C_SOURCE=200809L" test
+
+  build-minimal-zero-deps:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build portable baseline (sysfs/evdev only, no D-Bus/Pulse/ALSA)
+        run: |
+          make WITH_DBUS=0 WITH_PULSE=0 WITH_ALSA=0 CFLAGS="-O2 -Wall -Wextra -Wpedantic -Werror -std=c11 -D_POSIX_C_SOURCE=200809L"
+          make WITH_DBUS=0 WITH_PULSE=0 WITH_ALSA=0 CFLAGS="-O2 -Wall -Wextra -Wpedantic -Werror -std=c11 -D_POSIX_C_SOURCE=200809L" test

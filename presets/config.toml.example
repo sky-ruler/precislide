@@ -1,0 +1,46 @@
+# Copy to ~/.config/precislide/config.toml (or /etc/precislide/config.toml)
+
+[general]
+# Control socket path (defaults to $XDG_RUNTIME_DIR/precislide.sock)
+# socket_path = "/run/user/1000/precislide.sock"
+
+# Touchpad path (/dev/input/eventN), name substring (e.g. "Magic Trackpad"), or "auto"
+device = "auto"
+
+# Fail-safe watchdogs (ms)
+idle_timeout_ms = 350
+max_gesture_ms = 2000
+
+# Minimum normalized movement before applying delta
+min_step_norm = 0.0005
+
+# Maximum allowed audio percentage (100 standard, up to 150 for boost)
+max_volume_pct = 100
+
+invert_vol = false
+invert_bright = false
+log_level = "info" # error | warn | info | debug
+
+[curve]
+# "auto" (physical mm when kernel reports resolution, else pad fraction), "mm", or "pad"
+mode = "auto"
+ref_span_mm = 75.0
+v_low = 0.20
+v_high = 2.20
+gain_min = 0.65
+gain_max = 3.20
+dt_min_ms = 4
+dt_max_ms = 120
+
+[backends]
+# audio: auto | pulse | alsa | none
+audio = "auto"
+
+# brightness: auto | kde | gnome | logind | sysfs | none
+brightness = "auto"
+
+# osd: auto | kde | gnome | notify | none
+osd = "auto"
+
+# sysfs / logind backlight device override (e.g. "intel_backlight", "amdgpu_bl1", or "auto")
+backlight_device = "auto"

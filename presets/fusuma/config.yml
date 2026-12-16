@@ -1,0 +1,25 @@
+# Universal fusuma preset (~/.config/fusuma/config.yml)
+# Works on Wayland & X11 across any DE/WM.
+
+swipe:
+  4:
+    up:
+      begin:
+        command: "/usr/local/bin/precislide-ctl start vol"
+      end:
+        command: "/usr/local/bin/precislide-ctl stop"
+    down:
+      begin:
+        command: "/usr/local/bin/precislide-ctl start vol"
+      end:
+        command: "/usr/local/bin/precislide-ctl stop"
+    left:
+      begin:
+        command: "/usr/local/bin/precislide-ctl start bright"
+      end:
+        command: "/usr/local/bin/precislide-ctl stop"
+    right:
+      begin:
+        command: "/usr/local/bin/precislide-ctl start bright"
+      end:
+        command: "/usr/local/bin/precislide-ctl stop"

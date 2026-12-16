@@ -1,0 +1,29 @@
+# Maintainer: sky-ruler <skyruler3281@gmail.com>
+pkgname=precislide
+pkgver=0.2.0
+pkgrel=1
+pkgdesc="Windows Precision Touchpad & macOS-grade continuous velocity-accelerated sliders for Linux"
+arch=('x86_64' 'aarch64')
+url="https://github.com/sky-ruler/precislide"
+license=('MIT')
+depends=('glibc' 'dbus' 'libpulse' 'alsa-lib')
+makedepends=('gcc' 'make' 'pkgconf')
+source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "${srcdir}/${pkgname}-${pkgver}"
+  make PREFIX=/usr
+}
+
+check() {
+  cd "${srcdir}/${pkgname}-${pkgver}"
+  make test
+}
+
+package() {
+  cd "${srcdir}/${pkgname}-${pkgver}"
+  make PREFIX=/usr DESTDIR="${pkgdir}" install
+  make UDEV_RULES_DIR=/usr/lib/udev/rules.d DESTDIR="${pkgdir}" install-udev
+  install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}

@@ -14,27 +14,28 @@
 
 ---
 
-## v0.2 — Universal Backends, Hardware Generalization & Configuration
+## v0.2 — Universal Backends, Hardware Generalization & Configuration (Implemented)
 **Goal**: Make `precislide` work out-of-the-box across **any Linux distro, DE, compositor, and laptop touchpad**.
 
-- [ ] **Modular C11 refactor**: Split monolith into `core/`, `input/`, `ipc/`, `config/`, `backends/{audio,bright,osd}/`, `ctl/`
-- [ ] **Build system**: `meson.build` (or clean `Makefile` + `pkg-config` feature flags) compiling with `-Wall -Wextra -Wpedantic`
-- [ ] **Capability-based `evdev` discovery**: Replace name substring matching with `EVIOCGBIT` / `EVIOCGPROP` (`EV_ABS`, `ABS_MT_POSITION_X/Y`, `!INPUT_PROP_DIRECT`, `INPUT_PROP_POINTER`) + `--device` override
-- [ ] **Coherent frame anchor fix**: Latch touchdown anchor at completing `SYN_REPORT` (`anchor_pending`)
-- [ ] **Physical `mm/s` calibration**: Use `absinfo.resolution` when reported (`units/mm`) with pad-fraction fallback
-- [ ] **Cross-DE Brightness chain**:
+- [x] **Modular C11 refactor**: Split monolith into `core/`, `input/`, `ipc/`, `config/`, `backends/{audio,bright,osd}/`, `daemon/`, `ctl/`
+- [x] **Build system**: Auto-probing `Makefile` (`pkg-config` feature flags + zero-dep `WITH_DBUS=0 WITH_PULSE=0 WITH_ALSA=0` mode) compiling cleanly under `-Wall -Wextra -Wpedantic -Werror -std=c11`
+- [x] **Capability-based `evdev` discovery & hotplug**: `EVIOCGBIT` / `EVIOCGPROP` (`EV_ABS`, `ABS_MT_POSITION_X/Y`, `!INPUT_PROP_DIRECT`, `INPUT_PROP_POINTER`) + multi-touchpad support + `/dev/input` `inotify` hotplug + `--device` override + `--list-devices` + `--probe`
+- [x] **Coherent frame anchor fix**: Latch touchdown anchor at completing `SYN_REPORT` (`anchor_pending`)
+- [x] **Physical `mm/s` calibration**: Uses `absinfo.resolution` when reported (`units/mm`) with pad-fraction fallback (`auto`, `mm`, `pad`)
+- [x] **Cross-DE Brightness chain**:
   - KDE PowerDevil (`org.kde.Solid.PowerManagement`)
   - GNOME Settings Daemon (`org.gnome.SettingsDaemon.Power.Screen`)
   - `systemd-logind` (`org.freedesktop.login1.Session.SetBrightness`)
   - Direct `sysfs` (`/sys/class/backlight/*`)
-- [ ] **Cross-DE OSD chain**:
+- [x] **Cross-DE OSD chain**:
   - KDE Plasma (`org.kde.osdService`)
   - GNOME Shell (`org.gnome.Shell.ShowOSD`)
-  - `org.freedesktop.Notifications` progress hint (`value` + synchronous replace-ID for Mako/Dunst/SwayNC/XFCE)
-  - Wob / SwayOSD integration + `none` mode
-- [ ] **Audio fallback**: Pure ALSA (`libasound`) backend alongside `libpulse`
-- [ ] **TOML/INI User Config** (`~/.config/precislide/config.toml`): tune `v_low`, `v_high`, `gain_min`, `gain_max`, axis invert, preferred backends, over-amplification cap (`>100%` optional), per-device overrides
-- [ ] **Presets**: Ship starter templates for `InputActions`, Hyprland, Sway, `libinput-gestures`, `fusuma`, and `touchegg`
+  - `org.freedesktop.Notifications` progress hint (`value` + `x-canonical-private-synchronous` + `replaces_id`)
+  - Silent (`none`) mode
+- [x] **Audio fallback**: Pure ALSA (`libasound`) backend alongside `libpulse`
+- [x] **TOML User Config** (`~/.config/precislide/config.toml`): tune `v_low`, `v_high`, `gain_min`, `gain_max`, `ref_span_mm`, axis invert, preferred backends, over-amplification cap (`10..150%`), live reload (`SIGHUP` / `precislide-ctl reload`)
+- [x] **Presets & Universal Packaging Foundation**: Presets for `InputActions`, Hyprland, `libinput-gestures`, `fusuma`; `udev` rules; `systemd`, OpenRC, `runit`, Arch `PKGBUILD`, GitHub Actions CI
+- [x] **Deterministic unit tests**: Curve math, config parser clamping, synthetic `evdev` frame anchor latching, and IPC parsing (`make test`)
 
 ---
 

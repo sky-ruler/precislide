@@ -14,10 +14,10 @@ Legend:
 
 | Hardware / Driver Class | Detection Strategy | Status |
 | --- | --- | --- |
-| `i2c-hid` touchpads (ELAN, Synaptics, Cirque, Goodix, Microsoft Precision) | `ABS_MT_POSITION_X/Y` + `INPUT_PROP_POINTER` (`!INPUT_PROP_DIRECT`) | v0.1 (`Touchpad`/`ELAN06FA`), v0.2 full capability bitmask |
-| `psmouse` (Synaptics RMI4, ALPS, Elantech PS/2) | Same `evdev` MT Type-B capability probe | v0.2 capability probe |
-| Apple Trackpads (`bcm5974`, Magic Trackpad USB/BT `hid-magicmouse`) | Capability bitmask + multiple device watch + BT hotplug (`inotify`/`udev`) | Planned (v0.2–v0.3) |
-| Small vs Large Trackpads (resolution normalization) | Read `input_absinfo.resolution` (units/mm); fallback to normalized `[min..max]` span | v0.1 fallback, v0.2 `units/mm` |
+| `i2c-hid` touchpads (ELAN, Synaptics, Cirque, Goodix, Microsoft Precision) | `ABS_MT_POSITION_X/Y` + `INPUT_PROP_POINTER` (`!INPUT_PROP_DIRECT`) | **Implemented (v0.2)** |
+| `psmouse` (Synaptics RMI4, ALPS, Elantech PS/2) | Same `evdev` MT Type-B capability probe | **Implemented (v0.2)** |
+| Apple Trackpads (`bcm5974`, Magic Trackpad USB/BT `hid-magicmouse`) | Capability bitmask + multi-device watch + `/dev/input` `inotify` hotplug | **Implemented (v0.2)** |
+| Small vs Large Trackpads (resolution normalization) | Read `input_absinfo.resolution` (`units/mm`); fallback to `[min..max]` span | **Implemented (v0.2)** |
 
 **Permissions**:
 - Read-only passive access to `/dev/input/event*` via:
@@ -32,7 +32,7 @@ Legend:
 | --- | --- | --- | --- |
 | **PulseAudio / PipeWire-Pulse** | PipeWire (`pipewire-pulse`), PulseAudio on Arch, CachyOS, Fedora, Ubuntu, Debian, openSUSE, Void | `libpulse` (`pa_threaded_mainloop`, `@DEFAULT_SINK@`, auto-unmute on raise) | **Implemented (v0.1)** |
 | **Native PipeWire** | PipeWire setups running without `pipewire-pulse` | `libpipewire-0.3` / WirePlumber default sink node | Planned (v0.2–v0.3) |
-| **ALSA Mixer** | Minimal X11/Wayland systems without PipeWire or PulseAudio (Alpine, Void, Devuan, Artix) | `libasound` (`snd_mixer_selem_*` Master/PCM) | Planned (v0.2) |
+| **ALSA Mixer** | Minimal X11/Wayland systems without PipeWire or PulseAudio (Alpine, Void, Devuan, Artix) | `libasound` (`snd_mixer_selem_*` Master/PCM) | **Implemented (v0.2)** |
 
 ---
 
@@ -43,9 +43,9 @@ Ordered auto-probe ensures instant zero-root adjustment everywhere:
 | Priority | Backend | Target Systems | Mechanism | Status |
 | --- | --- | --- | --- | --- |
 | 1 | **KDE PowerDevil** | KDE Plasma 5 & 6 (Wayland & X11) | Session D-Bus `org.kde.Solid.PowerManagement` | **Implemented (v0.1)** |
-| 2 | **GNOME Settings Daemon** | GNOME Shell (Wayland & X11), Budgie | Session D-Bus `org.gnome.SettingsDaemon.Power.Screen` | Planned (v0.2) |
-| 3 | **`systemd-logind`** | Hyprland, Sway, Niri, River, Wayfire, COSMIC, XFCE, LXQt, i3 (any systemd distro, zero `video` group needed) | System D-Bus `org.freedesktop.login1.Session.SetBrightness` | Planned (v0.2) |
-| 4 | **Direct `sysfs`** | OpenRC / `runit` / `dinit` / Artix / Void / Alpine / Gentoo (non-systemd) | Direct persistent fd / write to `/sys/class/backlight/*/brightness` + `udev` `video` rule | Planned (v0.2) |
+| 2 | **GNOME Settings Daemon** | GNOME Shell (Wayland & X11), Budgie | Session D-Bus `org.gnome.SettingsDaemon.Power.Screen` | **Implemented (v0.2)** |
+| 3 | **`systemd-logind`** | Hyprland, Sway, Niri, River, Wayfire, COSMIC, XFCE, LXQt, i3 (any systemd distro, zero `video` group needed) | System D-Bus `org.freedesktop.login1.Session.SetBrightness` | **Implemented (v0.2)** |
+| 4 | **Direct `sysfs`** | OpenRC / `runit` / `dinit` / Artix / Void / Alpine / Gentoo (non-systemd) | Direct persistent fd / write to `/sys/class/backlight/*/brightness` + `udev` `video` rule | **Implemented (v0.2)** |
 | 5 | **External Monitors (DDC/CI)** | Desktop monitors & docked laptops | `libddcutil` async worker thread | Planned (v0.4) |
 
 ---
@@ -55,10 +55,10 @@ Ordered auto-probe ensures instant zero-root adjustment everywhere:
 | Backend | Target Environments | Mechanism | Status |
 | --- | --- | --- | --- |
 | **KDE Plasma OSD** | KDE Plasma 5 & 6 | Session D-Bus `org.kde.osdService` (`volumeChanged`, PowerDevil auto-OSD) | **Implemented (v0.1)** |
-| **GNOME Shell OSD** | GNOME | Session D-Bus `org.gnome.Shell.ShowOSD` | Planned (v0.2) |
-| **`org.freedesktop.Notifications`** | Mako, Dunst, SwayNC, XFCE Notifyd, MATE, Cinnamon, COSMIC | `libdbus-1` synchronous replace-ID + `value` int hint (progress bar) | Planned (v0.2) |
-| **SwayOSD / Wob** | Hyprland, Sway, wlroots compositors | Persistent pipe / D-Bus / non-blocking socket | Planned (v0.2) |
-| **Silent (`none`)** | Minimal / bar-driven setups (Waybar, Polybar, Eww) | Rely on compositor bar updates only | Planned (v0.2) |
+| **GNOME Shell OSD** | GNOME | Session D-Bus `org.gnome.Shell.ShowOSD` | **Implemented (v0.2)** |
+| **`org.freedesktop.Notifications`** | Mako, Dunst, SwayNC, XFCE Notifyd, MATE, Cinnamon, COSMIC | `libdbus-1` synchronous replace-ID + `value` int hint (progress bar) | **Implemented (v0.2)** |
+| **SwayOSD / Wob** | Hyprland, Sway, wlroots compositors | Persistent pipe / D-Bus / non-blocking socket | Planned (v0.3) |
+| **Silent (`none`)** | Minimal / bar-driven setups (Waybar, Polybar, Eww) | Config `osd = "none"` | **Implemented (v0.2)** |
 
 ---
 
