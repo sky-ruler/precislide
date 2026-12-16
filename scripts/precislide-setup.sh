@@ -140,11 +140,12 @@ mode = "hybrid"
 rearm_after_zero = true
 
 [smoothness]
-filter = "one_euro"
+filter = "none"
 min_cutoff_hz = 12.0
 beta = 0.15
 audio_scale = "linear"
 bright_scale = "linear"
+bright_dbus_max_hz = 0
 min_brightness_pct = 0
 EOF
         fi

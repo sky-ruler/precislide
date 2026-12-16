@@ -44,6 +44,9 @@ PsCurveShape ps_curve_parse_shape(const char *str);
 double ps_curve_normalize(const PsCurveConfig *cfg, double delta_units,
                           int axis_span, int res_units_per_mm);
 
+/* Normalize delta in millimeters against axis width/height (AUTO/PAD) or ref_span_mm (MM). */
+double ps_curve_normalize_mm(const PsCurveConfig *cfg, double delta_mm, double pad_axis_mm);
+
 /* Apply velocity curve returning percentage delta; monotonic, NaN-safe, zero-alloc. */
 double ps_curve_apply(const PsCurveConfig *cfg, double norm_d, double dt_sec, double *vel_out);
 

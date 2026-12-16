@@ -12,6 +12,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Asynchronous `ctx.c` compositor focus subscriber for live `when.app` / `when.title` updates on Hyprland, Sway, KDE, and X11
 - External monitor DDC/CI (`libddcutil` over `eventfd` worker), keyboard backlight (`UPower`), `SwayOSD`/`Wob`, and `120 Hz` momentum coasting (`timerfd`)
 
+## [0.3.2] - 2026-12-17
+
+### Changed & Fixed
+- **Zero-Lag 1:1 Tactile Precision (`gesture-sliderd` parity)**:
+  - Changed default `[smoothness] filter` from `"one_euro"` to `"none"` (`0 ms` centroid phase delay, eliminating initial swipe impulse damping and trailing feel; `"one_euro"` remains selectable for noisy pads)
+  - Extracted shared `ps_curve_normalize_mm()` so `AUTO` and `PAD` modes normalize X and Y deltas against actual touchpad axis width/height (`pad_w_mm` / `pad_h_mm`) rather than a fixed `75 mm` divisor on wide `16:10` pads
+  - Removed the `60 Hz` (`16 ms`) PowerDevil throttle default (`bright_dbus_max_hz = 0` = immediate on `1%` integer transitions) and eliminated redundant volume/OSD re-sends when `force_flush` fires on finger lift
+  - Enabled `CLOCK_MONOTONIC` kernel event timestamps via `EVIOCSCLOCKID` (with safe fallback) so buffered `SYN_REPORT` frames preserve exact hardware scan intervals
+
 ## [0.3.1] - 2026-12-17
 
 ### Fixed

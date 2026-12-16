@@ -57,6 +57,8 @@ typedef struct {
     PsOneEuroFilter ipc_filter;
     double ipc_prev_x;
     double ipc_prev_y;
+    double ipc_pad_w_mm;
+    double ipc_pad_h_mm;
     int ipc_dir_sign;
     int ipc_dev;
     long long ipc_start_ms;
@@ -197,7 +199,8 @@ static void slider_apply_delta(DaemonState *st, double norm_d, double dt_sec,
             (step_pct > 0.5) ? (double)q_pct : st->target_pct,
             st->max_pct, st->cfg->audio_scale, 1.8);
         int dev_int = (int)llround(dev_pct);
-        if (force_flush || dev_int != st->last_sent_int) {
+        (void)force_flush;
+        if (dev_int != st->last_sent_int) {
             st->last_sent_int = dev_int;
             st->last_sent_raw = dev_pct;
             st->audio->apply(st->audio, (double)dev_int, delta_sign);
@@ -227,9 +230,11 @@ static void slider_apply_delta(DaemonState *st, double norm_d, double dt_sec,
                 st->last_sent_int = dev_int;
             }
         } else {
-            long long min_dbus_ms = 1000 / st->cfg->bright_dbus_max_hz;
+            long long min_dbus_ms = (st->cfg->bright_dbus_max_hz > 0)
+                                    ? (1000 / st->cfg->bright_dbus_max_hz)
+                                    : 0;
             if (dev_int != st->last_sent_int &&
-                (force_flush || (t_now - st->last_bright_dbus_ms) >= min_dbus_ms)) {
+                (force_flush || min_dbus_ms == 0 || (t_now - st->last_bright_dbus_ms) >= min_dbus_ms)) {
                 st->last_sent_int = dev_int;
                 st->last_sent_raw = (double)dev_int;
                 st->last_bright_dbus_ms = t_now;
@@ -620,25 +625,33 @@ int main(int argc, char **argv) {
                         st.ipc_start_ms = t_now;
                         st.ipc_last_ms = t_now;
                         st.ipc_dev = -1;
+                        st.ipc_pad_w_mm = 100.0;
+                        st.ipc_pad_h_mm = 70.0;
                         for (int i = 0; i < im.count; i++) {
                             if (im.devs[i].quad_down || im.devs[i].tool_fingers > 0) {
                                 st.ipc_dev = i;
-                                double cx = 0.0, cy = 0.0;
-                                if (ps_input_compute_geometry(&im.devs[i], &cx, &cy, NULL, NULL, NULL, NULL, NULL) > 0) {
+                                double cx = 0.0, cy = 0.0, w_mm = 100.0, h_mm = 70.0;
+                                if (ps_input_compute_geometry(&im.devs[i], &cx, &cy, &w_mm, &h_mm, NULL, NULL, NULL) > 0) {
+                                    st.ipc_pad_w_mm = w_mm;
+                                    st.ipc_pad_h_mm = h_mm;
                                     if (im.devs[i].quad_down && im.devs[i].anchor_valid &&
                                         (t_now - im.devs[i].anchor_ms) < 250) {
                                         double ax = im.devs[i].anchor_x;
                                         double ay = im.devs[i].anchor_y;
-                                        double d_mm = (cmd.target == PS_TARGET_VOL) ? -(cy - ay) : (cx - ax);
+                                        int is_vol = (cmd.target == PS_TARGET_VOL);
+                                        double d_mm = is_vol ? -(cy - ay) : (cx - ax);
                                         d_mm *= (double)st.ipc_dir_sign;
-                                        double span_mm = (cfg.curve.ref_span_mm > 1.0) ? cfg.curve.ref_span_mm : 75.0;
-                                        double dt_init = (double)(t_now - im.devs[i].anchor_ms) / 1000.0;
-                                        double nd_init = d_mm / span_mm;
+                                        long long cur_ms = (im.devs[i].last_frame_ms > im.devs[i].anchor_ms)
+                                                           ? im.devs[i].last_frame_ms : t_now;
+                                        double dt_init = (double)(cur_ms - im.devs[i].anchor_ms) / 1000.0;
+                                        double nd_init = ps_curve_normalize_mm(&cfg.curve, d_mm, is_vol ? h_mm : w_mm);
                                         if (fabs(nd_init) > cfg.min_step_norm) {
-                                            slider_apply_delta(&st, nd_init, dt_init, t_now, 0);
+                                            slider_apply_delta(&st, nd_init, dt_init, cur_ms, 0);
                                         }
                                     }
-                                    ps_filter_reset(&st.ipc_filter, cx, cy, t_now);
+                                    long long reset_ms = (im.devs[i].last_frame_ms > 0)
+                                                         ? im.devs[i].last_frame_ms : t_now;
+                                    ps_filter_reset(&st.ipc_filter, cx, cy, reset_ms);
                                     st.ipc_prev_x = cx;
                                     st.ipc_prev_y = cy;
                                 }
@@ -710,15 +723,18 @@ int main(int argc, char **argv) {
                             st.ipc_prev_x = fr->cx_mm;
                             st.ipc_prev_y = fr->cy_mm;
                         }
+                        st.ipc_pad_w_mm = fr->pad_w_mm;
+                        st.ipc_pad_h_mm = fr->pad_h_mm;
                         double fx = 0.0, fy = 0.0, dt = 0.008;
                         ps_filter_step(&st.ipc_filter, fr->cx_mm, fr->cy_mm, fr->timestamp_ms, &fx, &fy, &dt);
-                        double d_mm = (st.target_kind == PS_TARGET_VOL) ? -(fy - st.ipc_prev_y) : (fx - st.ipc_prev_x);
+                        int is_vol = (st.target_kind == PS_TARGET_VOL);
+                        double d_mm = is_vol ? -(fy - st.ipc_prev_y) : (fx - st.ipc_prev_x);
                         st.ipc_prev_x = fx;
                         st.ipc_prev_y = fy;
                         st.ipc_last_ms = fr->timestamp_ms;
                         d_mm *= (double)st.ipc_dir_sign;
-                        double span_mm = (cfg.curve.ref_span_mm > 1.0) ? cfg.curve.ref_span_mm : 75.0;
-                        double nd = d_mm / span_mm;
+                        double axis_mm = is_vol ? st.ipc_pad_h_mm : st.ipc_pad_w_mm;
+                        double nd = ps_curve_normalize_mm(&cfg.curve, d_mm, axis_mm);
                         if (fabs(nd) > cfg.min_step_norm) slider_apply_delta(&st, nd, dt, fr->timestamp_ms, 0);
                     }
                     continue;

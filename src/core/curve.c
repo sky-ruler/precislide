@@ -58,6 +58,15 @@ double ps_curve_normalize(const PsCurveConfig *cfg, double delta_units,
     return delta_units / (double)axis_span;
 }
 
+double ps_curve_normalize_mm(const PsCurveConfig *cfg, double delta_mm, double pad_axis_mm) {
+    if (!cfg || !isfinite(delta_mm)) return 0.0;
+    if (cfg->units_mode != CURVE_UNITS_MM && isfinite(pad_axis_mm) && pad_axis_mm > 1.0) {
+        return delta_mm / pad_axis_mm;
+    }
+    double ref = (cfg->ref_span_mm > 1.0) ? cfg->ref_span_mm : 75.0;
+    return delta_mm / ref;
+}
+
 static double eval_piecewise(const PsCurveConfig *cfg, double vel) {
     int n = cfg->point_count;
     if (n <= 0) return cfg->gain_min;

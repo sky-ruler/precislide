@@ -20,6 +20,7 @@ typedef struct {
     int is_semi_mt;
     int is_buttonpad;
     int is_type_a;
+    int has_mono_ev_time;
     int min_x;
     int max_x;
     int raw_res_x;

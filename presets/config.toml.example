@@ -22,7 +22,7 @@ invert_bright = false
 log_level = "info" # error | warn | info | debug
 
 [curve]
-# "auto" (physical mm when kernel reports resolution, else pad fraction), "mm", or "pad"
+# "auto" (axis span on touchpads, fallback ref_span_mm), "pad", or "mm" (fixed ref_span_mm)
 mode = "auto"
 ref_span_mm = 75.0
 v_low = 0.20
@@ -33,11 +33,12 @@ dt_min_ms = 4
 dt_max_ms = 120
 
 [smoothness]
-filter = "one_euro"          # none | one_euro
+filter = "none"              # none (0ms lag raw centroid, recommended) | one_euro
 min_cutoff_hz = 12.0
 beta = 0.15
 audio_scale = "linear"       # linear (matches PipeWire/Pulse) | perceptual
 bright_scale = "linear"      # linear (matches PowerDevil/GSD) | perceptual
+bright_dbus_max_hz = 0       # 0 = immediate on 1% change, or max Hz throttle (5..250)
 
 [backends]
 # audio: auto | pulse | alsa | none

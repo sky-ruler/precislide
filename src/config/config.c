@@ -290,14 +290,14 @@ void ps_config_defaults(PrecislideConfig *cfg) {
     cfg->max_volume_pct = 100;
     cfg->log_level = PS_LOG_INFO;
 
-    cfg->filter_mode = PS_FILTER_ONE_EURO;
+    cfg->filter_mode = PS_FILTER_NONE;
     cfg->min_cutoff_hz = 12.0;
     cfg->beta = 0.15;
     cfg->audio_scale = SCALE_LINEAR;
     cfg->unmute_on = 0; /* up_only */
     cfg->bright_scale = SCALE_LINEAR;
     cfg->min_brightness_pct = 0;
-    cfg->bright_dbus_max_hz = 60;
+    cfg->bright_dbus_max_hz = 0; /* 0 = immediate on 1% transition */
     cfg->coast_friction = 0.90;
 
     ps_curve_defaults(&cfg->curve);
@@ -604,8 +604,9 @@ static void sanitize_config(PrecislideConfig *cfg) {
     if (!cfg->allow_cursor_passthrough && cfg->min_brightness_pct < 0) cfg->min_brightness_pct = 0;
     if (cfg->min_brightness_pct < 0) cfg->min_brightness_pct = 0;
     if (cfg->min_brightness_pct > 25) cfg->min_brightness_pct = 25;
-    if (cfg->bright_dbus_max_hz < 5) cfg->bright_dbus_max_hz = 5;
-    if (cfg->bright_dbus_max_hz > 120) cfg->bright_dbus_max_hz = 120;
+    if (cfg->bright_dbus_max_hz < 0) cfg->bright_dbus_max_hz = 0;
+    if (cfg->bright_dbus_max_hz > 0 && cfg->bright_dbus_max_hz < 5) cfg->bright_dbus_max_hz = 5;
+    if (cfg->bright_dbus_max_hz > 250) cfg->bright_dbus_max_hz = 250;
     if (cfg->settle_window_ms < 0) cfg->settle_window_ms = 0;
     if (cfg->settle_window_ms > 150) cfg->settle_window_ms = 150;
     sanitize_curve(&cfg->curve);

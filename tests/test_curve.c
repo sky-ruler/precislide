@@ -79,6 +79,14 @@ int main(void) {
     ps_filter_step(&f, 55.0, raw_tremor_y, 1042, &ox, &oy, &dt);
     assert(fabs(oy - before_y) < 1.0);
 
+    /* ps_curve_normalize_mm uses pad axis span in AUTO/PAD and ref_span_mm in MM */
+    ps_curve_defaults(&cfg);
+    assert(approx(ps_curve_normalize_mm(&cfg, 59.34, 118.68), 0.5, 1e-6));
+    cfg.units_mode = CURVE_UNITS_PAD;
+    assert(approx(ps_curve_normalize_mm(&cfg, 36.47, 72.94), 0.5, 1e-6));
+    cfg.units_mode = CURVE_UNITS_MM;
+    assert(approx(ps_curve_normalize_mm(&cfg, 37.5, 118.68), 0.5, 1e-6));
+
     printf("test_curve: all assertions passed\n");
     return 0;
 }

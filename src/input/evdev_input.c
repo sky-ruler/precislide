@@ -11,6 +11,7 @@
 #include <string.h>
 #include <sys/inotify.h>
 #include <sys/ioctl.h>
+#include <time.h>
 #include <unistd.h>
 
 #ifndef M_PI
@@ -125,6 +126,12 @@ static int probe_touchpad(int fd, const char *path, const char *filter, PsTouchp
 #endif
 #ifdef INPUT_PROP_BUTTONPAD
     out->is_buttonpad = TEST_BIT(propbit, INPUT_PROP_BUTTONPAD) ? 1 : 0;
+#endif
+#ifdef EVIOCSCLOCKID
+    int clk_mono = CLOCK_MONOTONIC;
+    if (PS_IOCTL(fd, EVIOCSCLOCKID, &clk_mono) == 0) {
+        out->has_mono_ev_time = 1;
+    }
 #endif
     return 0;
 }
@@ -547,7 +554,15 @@ int ps_input_read_touchpad(PsInputManager *im, int dev_index, PsInputFrame *out,
             break;
         }
         if ((size_t)n != sizeof(ev)) break;
-        total += ps_input_process_event(tp, dev_index, &ev, ps_now_ms(),
+        long long ev_ms = ps_now_ms();
+        if (tp->has_mono_ev_time) {
+#ifdef input_event_sec
+            ev_ms = (long long)ev.input_event_sec * 1000LL + (long long)(ev.input_event_usec / 1000);
+#else
+            ev_ms = (long long)ev.time.tv_sec * 1000LL + (long long)(ev.time.tv_usec / 1000);
+#endif
+        }
+        total += ps_input_process_event(tp, dev_index, &ev, ev_ms,
                                         out ? (out + total) : NULL, out_cap - total);
     }
     return total;

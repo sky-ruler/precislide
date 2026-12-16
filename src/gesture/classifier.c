@@ -59,7 +59,7 @@ void ps_gesture_init(PsGestureEngine *ge, const PrecislideConfig *cfg) {
     if (cfg) {
         ps_filter_init(&ge->filter, cfg->filter_mode, cfg->min_cutoff_hz, cfg->beta);
     } else {
-        ps_filter_init(&ge->filter, PS_FILTER_ONE_EURO, 3.5, 0.08);
+        ps_filter_init(&ge->filter, PS_FILTER_NONE, 12.0, 0.15);
     }
 }
 
@@ -138,8 +138,8 @@ static void compute_slider_delta(PsGestureEngine *ge, const PrecislideConfig *cf
     if (r->invert) d_mm = -d_mm;
 
     const PsCurveConfig *curve = r->has_curve_override ? &r->curve : &cfg->curve;
-    double span_mm = (curve->ref_span_mm > 1.0) ? curve->ref_span_mm : 75.0;
-    double norm_d = d_mm / span_mm;
+    double pad_axis_mm = is_vertical ? frame->pad_h_mm : frame->pad_w_mm;
+    double norm_d = ps_curve_normalize_mm(curve, d_mm, pad_axis_mm);
     if (fabs(norm_d) <= cfg->min_step_norm) return;
 
     emit_out(out, n_out, out_cap, (PsGestureOutput){
