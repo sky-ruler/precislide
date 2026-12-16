@@ -67,7 +67,9 @@ precislide-ctl status
 - [PROJECT.md](PROJECT.md) — Vision, scope, and non-negotiables
 - [ARCHITECTURE.md](ARCHITECTURE.md) — Dataflow, `SYN_REPORT` anchor latching, cubic smoothstep curve, IPC protocol
 - [COMPATIBILITY.md](COMPATIBILITY.md) — Kernel, audio, brightness, OSD, compositor, and distro matrix
-- [ROADMAP.md](ROADMAP.md) — Milestones (`v0.2` universal release, `v0.3` standalone classifier, `v0.4` DDC/custom targets)
+- [ROADMAP.md](ROADMAP.md) — Milestones (`v0.2` implemented, `v0.3` universal standalone, `v0.4` DDC/custom, `v1.0` packages)
+- [docs/V03_UNIVERSAL_SPEC.md](docs/V03_UNIVERSAL_SPEC.md) — `v0.3` smoothness v2 (`1€` filter, native-unit dispatch, perceptual curves), standalone classifier, `uinput`/`MPRIS2`, full `[[gesture]]` config spec
+- [docs/CICD_AND_PACKAGING.md](docs/CICD_AND_PACKAGING.md) — Multi-distro CI/CD, ASan/UBSan sanitizers, trace replay, and release packaging plan
 - [AGENTS.md](AGENTS.md) — Maintainer & AI agent engineering invariants
 - [CONTRIBUTING.md](CONTRIBUTING.md) — Contributing guide
 

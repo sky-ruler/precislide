@@ -1,0 +1,164 @@
+# `precislide` Universal Architecture & Smoothness Specification (v0.3+)
+
+This document defines the lossless engineering blueprint to evolve `precislide` from a trigger-assisted continuous slider (`v0.2.0`) into a **universal, standalone, distro- and DE-independent Linux multitouch gesture + precision-slider engine**.
+
+---
+
+## 1. Next-Generation Continuity & Smoothness Engine
+
+Users notice two subtle flaws in naive continuous touchpad sliders:
+1. **Slow-glide micro-jitter & quantization**: At low speed (`0.05–0.20` spans/s), hardware sensor quantization (`1-unit` jumps) plus integer `0..100%` rounding causes uneven steps.
+2. **Fast-flick Bluetooth / polling burst spikes**: Wireless trackpads (e.g., Apple Magic Trackpad over Bluetooth) and coalesced `i2c-hid` frames occasionally deliver clustered `SYN_REPORT` timestamps with tiny apparent `dt`, inflating instantaneous velocity.
+
+### 1.1 Adaptive `1€` (One-Euro) Velocity & Signal Filter
+Apply a frame-rate-independent **One-Euro adaptive low-pass filter** in physical millimeter space before differentiating velocity:
+- At **low velocity** (slow fine adjustment): low cutoff frequency (`f_c,min ~ 3.5 Hz`) filters 1-unit sensor tremor into silky continuous float motion.
+- At **high velocity** (fast flick): cutoff frequency scales proportionally with $|\dot{x}|$ (`beta ~ 0.08`), eliminating perceptible phase lag so fast 0–100% flicks respond instantaneously.
+- **EMA Velocity Window (`N=2–3` frames)** + `dt` clamping prevents single-packet Bluetooth timing jitter from spiking gain prematurely.
+
+### 1.2 Native Device-Resolution Accumulator (Beyond 100 Integer Steps)
+Currently `v0.2.0` accumulates float `target_pct` (`0.0..100.0`) and quantizes to integer `[0..100]` at dispatch (`last_sent_pct`). That limits backlight smoothness on modern 12-bit/16-bit eDP/OLED panels (`max_brightness` = `400`, `10000`, `65535`) and fractional PipeWire gain (`pa_volume_t` = `0..65536`).
+
+**v0.3 Upgrade (`native_units` fractional dispatch):**
+- Store target state in normalized float `[0.0 .. 1.0]` (`double`).
+- Dispatch whenever the **device's native hardware step** changes (e.g., `1` unit out of `max_brightness = 10000`, or `1/400th` of `PA_VOLUME_NORM`) while throttling OSD IPC updates cleanly to `1%` visual steps (or `~60 Hz` max OSD refresh) so Plasma/GNOME/Mako never choke on redundant OSD redraws while the actual audio gain and backlight PWM fade with **sub-percent silkiness**!
+
+### 1.3 Perceptual Audio & Backlight Response Curves
+- **Audio (`audio_scale = "perceptual" | "linear"`)**: Human hearing is logarithmic; a linear `1%` jump at `5%` volume feels 5x louder than `85% -> 86%`. Optional perceptual dB / power curve (`pct_out = pct_in^gamma`, or `pa_sw_volume_from_dB`) makes slow volume glides feel uniformly smooth from silent whisper to full blast.
+- **Backlight (`bright_scale = "perceptual" | "linear"`)**: Display luminance follows roughly $L \propto x^{2.2}$; perceptual gamma option makes slow brightness slides near low ambient light ultra-smooth instead of jumping sharply between `0%` and `15%`.
+
+### 1.4 Optional Micro-Momentum Coasting (Configurable)
+For long sliders (scroll, media scrub, zoom, or optional volume/brightness):
+- Track release velocity $v_{\text{release}}$ over the final `30 ms` before lift.
+- When `coast = true`, drive smooth exponential decay (`timerfd` at `120 Hz`) until $|\Delta| < \epsilon$ or any finger touches the pad (instant brake on re-touch).
+
+---
+
+## 2. Universal Standalone Gesture Classifier (`src/gesture/`)
+
+To work out-of-the-box on **GNOME, KDE, Hyprland, Sway, Niri, River, COSMIC, XFCE, Cinnamon, MATE, i3, X11, and bare compositors** without external daemons (`InputActions`, `libinput-gestures`, `fusuma`, `touchegg`), `precislided` gains a built-in classifier:
+
+### 2.1 Coherent Touchpad Lifecycle State Machine
+1. **`IDLE`**: Zero active MT slots.
+2. **`SETTLE` (`settle_window_ms`, default `30 ms`)**:
+   - Fingers rarely land on the same millisecond; 4 fingers often register as `1 -> 2 -> 3 -> 4` over `12–28 ms`.
+   - Waiting `settle_window_ms` (or latching early once slots stabilize and centroid moves `> settle_early_mm`) stops 4-finger swipes from misfiring as 2- or 3-finger swipes!
+3. **`EVALUATE`**:
+   - Track centroid travel $(\Delta x_{\text{mm}}, \Delta y_{\text{mm}})$ and mean radial spread $R = \frac{1}{N}\sum_{i=1}^N \|p_i - c\|$.
+   - **Tap candidate**: Fingers lift within `tap_max_ms` (`220 ms`) with total travel `< tap_max_travel_mm` (`4.0 mm`). Optional `double_tap_window_ms` for double-taps (`2/3/4/5` fingers).
+   - **Click candidate**: Physical clickpad `BTN_LEFT == 1` while `N` slots active -> click-combo (`click` `2/3/4/5` fingers).
+   - **Pinch candidate**: $|\Delta R| \ge \text{pinch\_threshold\_mm}$ (`6.0 mm`) or $|R/R_0 - 1| \ge 0.14$ before centroid translation exceeds swipe threshold -> classifies `in` or `out`.
+   - **Swipe candidate**: Centroid travel $\ge \text{swipe\_threshold\_mm}$ (`6.0 mm`) -> lock cardinal axis (`up`, `down`, `left`, `right`) within `angle_tolerance_deg` (`45°`) or free vector (`any`).
+4. **`ACTIVE_CONTINUOUS` / `ACTIVE_HOLD`**:
+   - If matched rule is `slider`, `scroll`, or `key_hold`, stream `140 Hz` updates directly until lift (`slots < N`) or `stop` / watchdog timeout.
+   - Zero-loss pre-classification impulse: once classified, apply the full displacement from the settled `anchor` (`t_0`) so the threshold distance isn't "dead travel."
+5. **Palm & Typing Guards**:
+   - **Edge guard**: Ignore initial touchdowns starting within `edge_guard_mm` (`5.0 mm`) unless matching an explicit `edge_swipe` rule.
+   - **Disable-while-typing (DWT)**: Optional passive read of `ID_INPUT_KEYBOARD` `evdev` devices (`libudev`) to ignore accidental palm taps within `typing_guard_ms` (`250 ms`) of a non-modifier keypress (disabled during active holds!).
+
+### 2.2 Operation Modes (`general.mode`)
+- `standalone`: `precislided` classifies all taps, clicks, swipes, and pinches directly.
+- `hybrid`: `precislided` handles gestures configured in `[[gesture]]` AND keeps accepting `precislide-ctl start/stop` over IPC (ideal for KDE `InputActions` or Hyprland plugins).
+- `ipc_only`: `v0.2.0` mode—passive listener driven strictly by external gesture tools.
+
+---
+
+## 3. Universal Dependency Matrix & Build System
+
+`precislide` stays modular: **every optional library enhances capability while baseline POSIX/C11 + `evdev` + `sysfs` always compiles with zero heavy dependencies.**
+
+| Dependency (`pkg-config`) | Role in `precislide v0.3+` | Fallback When Absent (`WITH_*=0`) |
+| --- | --- | --- |
+| `libevdev` (optional) | Clean capability inspection, device quirk names, `libevdev_uinput` synthesis | Raw `<linux/input.h>` + `<linux/uinput.h>` |
+| `libudev` (optional) | Instant netlink hardware hotplug + keyboard DWT pairing + `ID_INPUT_TOUCHPAD` | `inotify` on `/dev/input` + `EVIOCGBIT` |
+| `libpipewire-0.3` (optional) | Native PipeWire default sink + per-app stream volume | `libpulse` (`pipewire-pulse` / PulseAudio) |
+| `libpulse` (optional) | PipeWire-Pulse & PulseAudio volume + mute | `alsa` (`libasound`) |
+| `alsa` (optional) | Pure ALSA `Master`/`PCM` mixer | Silent (`none`) |
+| `dbus-1` (optional) | KDE/GNOME/logind brightness, KDE/GNOME/Notify OSD, `MPRIS2`, `UPower` kbd backlight, custom D-Bus | Direct `sysfs` brightness & headless mode |
+| `libddcutil` (optional) | External monitor DDC/CI brightness in async worker thread | Internal panel backlight only |
+
+### Build System (`Meson` + `Makefile`)
+- Ship **`meson.build` + `meson_options.txt`** as the primary distro packaging build system (`-Ddbus=auto`, `-Dpipewire=auto`, `-Dpulse=auto`, `-Dalsa=auto`, `-Dudev=auto`, `-Dddcutil=auto`, `-Dtests=true`).
+- Maintain **`Makefile`** for zero-tool quick builds (`make`, `make test`, `WITH_*=0`).
+
+---
+
+## 4. Exhaustive Customization Schema (`~/.config/precislide/config.toml`)
+
+Every combination of `(type, fingers, direction, edge)` can be bound, tuned, inverted, or disabled:
+
+```toml
+[general]
+mode = "standalone"          # standalone | hybrid | ipc_only
+profile = "auto"             # auto | kde | gnome | hyprland | sway | xfce | generic | custom
+settle_window_ms = 30
+tap_max_ms = 220
+tap_max_travel_mm = 4.0
+swipe_threshold_mm = 6.0
+pinch_threshold_ratio = 0.14
+edge_guard_mm = 5.0
+typing_guard_ms = 250
+
+[smoothness]
+filter = "one_euro"          # none | one_euro
+min_cutoff_hz = 3.5
+beta = 0.08
+audio_scale = "perceptual"   # perceptual | linear
+bright_scale = "perceptual"  # perceptual | linear
+momentum_coast = false
+
+[[gesture]]
+id = "vol_4f"
+enabled = true
+type = "swipe"               # tap | double_tap | click | swipe | pinch
+fingers = 4                  # 2 | 3 | 4 | 5
+direction = "up_down"        # up | down | left | right | up_down | left_right | in | out | in_out | any
+action = "slider"            # slider | key | key_hold | mpris | dbus | exec | scroll
+target = "vol"               # vol | mic | bright | bright_ext | kbd_bright
+invert = false
+# Optional per-gesture curve override:
+v_low = 0.20
+v_high = 2.20
+gain_min = 0.65
+gain_max = 3.20
+
+[[gesture]]
+id = "overview_3f"
+type = "swipe"
+fingers = 3
+direction = "up"
+action = "key"
+keys = ["SUPER"]             # Or action = "dbus" on KDE/GNOME via profile
+
+[[gesture]]
+id = "alttab_3f"
+type = "swipe"
+fingers = 3
+direction = "left_right"
+action = "key_hold"
+hold = ["LEFTALT"]
+step_pos = ["TAB"]
+step_neg = ["LEFTSHIFT", "TAB"]
+step_mm = 18.0
+repeat = true
+
+[[gesture]]
+id = "media_4f_tap"
+type = "tap"
+fingers = 4
+action = "mpris"             # PlayPause | Next | Previous | Stop
+target = "PlayPause"
+
+[[gesture]]
+id = "custom_cmd_5f"
+type = "pinch"
+fingers = 5
+direction = "in"
+action = "exec"
+command = "systemctl suspend"
+```
+
+### Companion CLI Diagnostics
+- `precislided --probe`: Inspect touchpads, physical dimensions, `uinput` permissions, audio/brightness/OSD backends, active DE profile.
+- `precislided --monitor`: Live color/clean terminal HUD displaying active MT slots, physical mm coordinates, filtered velocity, classified gesture, and matched `[[gesture]]` rule ID—without triggering actions (`--dry-run`).
+- `precislided --bench <trace.bin>`: Deterministic latency & velocity-curve benchmark against recorded `evdev` traces.

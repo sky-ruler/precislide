@@ -1,6 +1,6 @@
 # AGENTS.md — Maintainer & AI Agent Guidelines
 
-This document is the authoritative operating manual for human maintainers and AI coding agents working inside the `precislide` repository. Read it together with `PROJECT.md`, `ARCHITECTURE.md`, and `COMPATIBILITY.md` before making structural or runtime changes.
+This document is the authoritative operating manual for human maintainers and AI coding agents working inside the `precislide` repository. Read it together with `PROJECT.md`, `ARCHITECTURE.md`, `COMPATIBILITY.md`, `docs/V03_UNIVERSAL_SPEC.md`, and `docs/CICD_AND_PACKAGING.md` before making structural or runtime changes.
 
 ## 1. Repository State & Source of Truth
 
@@ -31,6 +31,8 @@ Any PR or patch that violates these invariants should be rejected:
      - maximum gesture duration watchdog (`~2000 ms` configurable).
 6. **Zero Regression on Host Live Setup**:
    - Keep testing isolated cleanly (local build artifacts inside `build/`, custom socket paths like `--socket /tmp/precislide-test.sock` once implemented) so development does not break the maintainer's active `~/.local/bin/` desktop service until intentionally promoted.
+7. **Input Synthesis (`uinput`) Key-Release Guarantee (v0.3+)**:
+   - Any modifier or key held by `key_hold` (e.g., `LEFTALT` during interactive switching) MUST be tracked in an active key mask and forcefully released on finger lift, gesture cancel, device disconnect, `SIGHUP`, and `SIGINT`/`SIGTERM` shutdown. Never leave a stuck modifier key!
 
 ## 3. Coding Standards (C11)
 

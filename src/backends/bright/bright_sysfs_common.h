@@ -5,8 +5,8 @@
 
 typedef struct {
     char name[64];
-    char brightness_path[192];
-    char max_path[192];
+    char brightness_path[384];
+    char max_path[384];
     uint32_t max_val;
 } SysfsBacklight;
 

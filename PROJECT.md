@@ -26,15 +26,15 @@ Existing Linux touchpad gesture tools (`InputActions`, `libinput-gestures`, `fus
 ## 4. Scope Boundaries
 
 ### In Scope
-- Continuous multi-finger touchpad sliders:
-  - System audio output volume & mute-unmute recovery (`0–100%`, optional >100% cap)
-  - Built-in panel backlight (`sysfs`, `systemd-logind`, KDE PowerDevil, GNOME Power)
+- Continuous multi-finger touchpad sliders with adaptive One-Euro smoothing, native device-resolution fractional dispatch, and optional perceptual (dB / gamma) scaling & momentum coasting:
+  - System audio output volume & mute-unmute recovery (`0–100%`, configurable up to `150%`)
+  - Built-in panel backlight (`KDE PowerDevil`, `GNOME Power`, `systemd-logind`, `sysfs`)
   - External monitor brightness (`libddcutil` async) — planned
-  - Keyboard backlight, microphone gain, custom user targets (FIFO/D-Bus/OSC/callback hooks) — planned
-- Multi-device & hotplug support (built-in `i2c-hid`/`psmouse` trackpads, Apple Magic Trackpad, USB/Bluetooth multitouch pads)
+  - Keyboard backlight, microphone gain, zoom/scroll scrubbing, custom user targets — planned
+- Built-in standalone multitouch classifier (`v0.3` spec: `docs/V03_UNIVERSAL_SPEC.md`) supporting customizable `[[gesture]]` rules across all `(tap, double_tap, click, swipe, pinch)` x `(2, 3, 4, 5 fingers)` x `(all directions)` combinations, paired with universal `uinput`, `MPRIS2`, `D-Bus`, and async `exec` actions
+- Multi-device & hotplug support (`i2c-hid`, `psmouse`, Apple `bcm5974` / Magic Trackpad)
 - Physical `units/mm` calibration (`input_absinfo.resolution`) with normalized pad-fraction fallback
-- User configuration (TOML/INI/CLI) without recompiling
-- Companion desktop gesture presets (e.g., KDE Plasma 6 + `InputActions` hybrid Windows/macOS layout) shipped under `presets/` as optional extras
+- Full user customization (`~/.config/precislide/config.toml`) and companion desktop gesture presets (`presets/`)
 
 ### Out of Scope (Non-Goals)
 - Replacing `libinput` pointer cursor motion, tap-to-click, palm rejection, or compositor-wide gesture engines where users already have a working setup

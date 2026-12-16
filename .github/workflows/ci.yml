@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [ main ]
+    tags: [ 'v*' ]
   pull_request:
     branches: [ main ]
 
@@ -23,6 +24,19 @@ jobs:
       - name: Run unit tests
         run: make CC=${{ matrix.cc }} CFLAGS="-O2 -Wall -Wextra -Wpedantic -Werror -std=c11 -D_POSIX_C_SOURCE=200809L" test
 
+  sanitizers-asan-ubsan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dev dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libdbus-1-dev libpulse-dev libasound2-dev pkg-config
+      - name: Build & test with AddressSanitizer + UndefinedBehaviorSanitizer
+        run: |
+          make CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -Wall -Wextra -Wpedantic -Werror -std=c11 -D_POSIX_C_SOURCE=200809L" LDFLAGS="-fsanitize=address,undefined"
+          make CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -Wall -Wextra -Wpedantic -Werror -std=c11 -D_POSIX_C_SOURCE=200809L" LDFLAGS="-fsanitize=address,undefined" test
+
   build-minimal-zero-deps:
     runs-on: ubuntu-latest
     steps:
@@ -31,3 +45,28 @@ jobs:
         run: |
           make WITH_DBUS=0 WITH_PULSE=0 WITH_ALSA=0 CFLAGS="-O2 -Wall -Wextra -Wpedantic -Werror -std=c11 -D_POSIX_C_SOURCE=200809L"
           make WITH_DBUS=0 WITH_PULSE=0 WITH_ALSA=0 CFLAGS="-O2 -Wall -Wextra -Wpedantic -Werror -std=c11 -D_POSIX_C_SOURCE=200809L" test
+
+  distro-containers:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - distro: arch
+            image: archlinux:latest
+            install: pacman -Syu --noconfirm gcc make pkgconf dbus libpulse alsa-lib
+          - distro: fedora
+            image: fedora:latest
+            install: dnf install -y gcc make pkgconf-pkg-config dbus-devel pulseaudio-libs-devel alsa-lib-devel
+          - distro: alpine-musl
+            image: alpine:latest
+            install: apk add --no-cache gcc musl-dev make pkgconf linux-headers dbus-dev pulseaudio-dev alsa-lib-dev
+    container:
+      image: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain & dev libs (${{ matrix.distro }})
+        run: ${{ matrix.install }}
+      - name: Strict build & test (${{ matrix.distro }})
+        run: |
+          make CFLAGS="-O2 -Wall -Wextra -Wpedantic -Werror -std=c11 -D_POSIX_C_SOURCE=200809L"
+          make CFLAGS="-O2 -Wall -Wextra -Wpedantic -Werror -std=c11 -D_POSIX_C_SOURCE=200809L" test

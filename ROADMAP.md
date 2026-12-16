@@ -39,15 +39,23 @@
 
 ---
 
-## v0.3 — Standalone Gesture Mode, Hotplug & CI Test Harness
-**Goal**: Support bare window managers without requiring an external gesture engine, plus reproducible automated testing.
+## v0.3 — Universal Standalone Gestures, Ultra-Smoothness & Native Parity
+**Goal**: Eliminate external gesture dependencies so `precislide` works out-of-the-box on **GNOME, KDE, Hyprland, Sway, Niri, COSMIC, XFCE, i3, X11, and any distro**, with full customization of every `(type, fingers, direction)` combination. *(Full spec: [docs/V03_UNIVERSAL_SPEC.md](docs/V03_UNIVERSAL_SPEC.md))*
 
-- [ ] **Touchpad hotplug & multi-device tracking**: Support external Apple Magic Trackpad / USB pads connected/disconnected mid-session (`inotify` on `/dev/input`)
-- [ ] **Native PipeWire backend** (`libpipewire-0.3`)
-- [ ] **Optional Standalone Classifier Mode**: Configurable 3-/4-/5-finger directional swipe detection directly inside `precislided` for systems without `InputActions`/`libinput-gestures`
-- [ ] **Deterministic test suite**:
-  - Velocity curve mathematical property tests (monotonicity, slow-glide precision, fast-flick travel)
-  - Recorded `evdev` binary trace capture & headless replay harness in CI
+- [ ] **Smoothness v2**:
+  - Adaptive **One-Euro (`1€`) low-pass filter** in mm-space (zero slow tremor, zero fast-flick lag) + Bluetooth burst velocity smoothing
+  - **Native device-resolution accumulator**: dispatch raw `max_brightness` (`0..max_val`) and `PA_VOLUME_NORM` fractional steps while throttling OSD IPC to `1%` / `~60 Hz`
+  - Optional **perceptual audio (dB)** & **perceptual backlight (gamma)** response curves
+  - Optional **momentum coasting** (`120 Hz` `timerfd` decay with instant touch brake)
+- [ ] **Standalone Multitouch Classifier (`src/gesture/`)**:
+  - Coherent `settle_window_ms` finger-count stabilization (`2`, `3`, `4`, `5` fingers)
+  - Full classification: `tap`, `double_tap`, `click`, `swipe` (`up`, `down`, `left`, `right`, `up_down`, `left_right`, `any`), `pinch` (`in`, `out`, `in_out`), plus edge zones & `libudev` disable-while-typing guard
+  - Modes: `standalone | hybrid | ipc_only` + auto-detected DE default profiles
+- [ ] **Cross-Everything Action Engine (`src/actions/`)**:
+  - `slider` (per-gesture curve overrides), `key` / `key_hold` (`/dev/uinput` virtual keyboard with guaranteed key-release on cancel/lift), `mpris` (`libdbus-1`), arbitrary `dbus`, and non-blocking async `exec`
+- [ ] **Full `[[gesture]]` TOML Customization + Diagnostics**: `precislided --monitor` live HUD & `--bench`
+- [ ] **Backend & Build Parity**: Native `libpipewire-0.3` backend, `libudev` netlink hotplug, `SwayOSD`/`Wob` OSD adapters, `Meson` build system alongside `Makefile`
+- [ ] **Sanitizer + Replay CI**: ASan/UBSan + recorded multi-finger `evdev` binary trace replay tests
 
 ---
 
@@ -61,10 +69,10 @@
 
 ---
 
-## v1.0 — Distro Packaging & Stable Release
-**Goal**: Effortless installation across all major Linux families.
+## v1.0 — Automated Multi-Distro Packaging & Stable Release
+**Goal**: One-command installation across all major Linux families. *(Full CI/CD plan: [docs/CICD_AND_PACKAGING.md](docs/CICD_AND_PACKAGING.md))*
 
-- [ ] `udev` rules (`TAG+="uaccess"` / `video` helper policy) so new users rarely need manual group setup
-- [ ] Init service units: `systemd --user`, OpenRC, `runit`, `dinit`, XDG autostart
-- [ ] Distro packages: Arch AUR (`PKGBUILD`), Debian/Ubuntu (`debian/`), Fedora (`precislide.spec`), Nix flake (`flake.nix`), Void/Alpine recipes
+- [ ] Enhanced `udev` rules (`uaccess` for `/dev/input/event*` + `/dev/uinput` + backlight `video` group policy)
+- [ ] Init service units: `systemd --user`, OpenRC, `runit`, `s6`, `dinit`, XDG autostart
+- [ ] Automated tag release pipeline producing Arch AUR (`PKGBUILD`/`.SRCINFO`), `.deb`, `.rpm`, Nix `flake.nix`, Void/Alpine packages + SHA256 checksums
 - [ ] Tagged `v1.0.0` stable release & documentation site

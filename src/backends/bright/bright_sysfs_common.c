@@ -57,7 +57,8 @@ int sysfs_backlight_find(const char *preferred, SysfsBacklight *out) {
         }
 
         SysfsBacklight cand = {0};
-        snprintf(cand.name, sizeof(cand.name), "%s", ent->d_name);
+        if (strlen(ent->d_name) >= sizeof(cand.name)) continue;
+        memcpy(cand.name, ent->d_name, strlen(ent->d_name) + 1);
         snprintf(cand.brightness_path, sizeof(cand.brightness_path),
                  "/sys/class/backlight/%s/brightness", ent->d_name);
         snprintf(cand.max_path, sizeof(cand.max_path),
@@ -67,7 +68,7 @@ int sysfs_backlight_find(const char *preferred, SysfsBacklight *out) {
             continue;
         }
 
-        char type_path[192], type_buf[32] = "";
+        char type_path[384], type_buf[32] = "";
         snprintf(type_path, sizeof(type_path), "/sys/class/backlight/%s/type", ent->d_name);
         int rank = (read_str_file(type_path, type_buf, sizeof(type_buf)) == 0)
                    ? type_rank(type_buf)
