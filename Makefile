@@ -96,6 +96,8 @@ DAEMON_DEPS := $(DAEMON_OBJS:.o=.d) $(CTL_OBJ:.o=.d)
 
 DAEMON_BIN := $(BUILD_DIR)/precislided
 CTL_BIN := $(BUILD_DIR)/precislide-ctl
+STUDIO_BIN := studio/target/release/precislide-studio
+CARGO ?= $(shell command -v cargo 2>/dev/null || echo $(HOME)/.cargo/bin/cargo)
 
 TEST_BINS := \
 	$(BUILD_DIR)/test_curve \
@@ -103,7 +105,7 @@ TEST_BINS := \
 	$(BUILD_DIR)/test_input \
 	$(BUILD_DIR)/test_ipc_v2
 
-.PHONY: all test bench install install-udev uninstall clean
+.PHONY: all test bench studio studio-test install install-studio install-udev uninstall clean
 
 all: $(DAEMON_BIN) $(CTL_BIN)
 
@@ -142,7 +144,18 @@ test: $(TEST_BINS)
 	./$(BUILD_DIR)/test_ipc_v2
 
 bench: $(DAEMON_BIN)
-	./$(DAEMON_BIN) --bench 1000000
+	./$(DAEMON_BIN) --bench 100000
+
+studio:
+	$(CARGO) build --release --manifest-path studio/Cargo.toml
+
+studio-test:
+	$(CARGO) test --manifest-path studio/Cargo.toml
+
+install-studio: studio
+	install -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(PREFIX)/share/applications
+	install -m 0755 $(STUDIO_BIN) $(DESTDIR)$(BINDIR)/precislide-studio
+	install -m 0644 packaging/xdg/precislide-studio.desktop $(DESTDIR)$(PREFIX)/share/applications/precislide-studio.desktop0
 
 install: all
 	install -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(DATADIR) $(DESTDIR)$(SYSTEMD_USER_DIR)

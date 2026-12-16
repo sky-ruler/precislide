@@ -111,6 +111,7 @@ void ps_input_apply_device_config(PsTouchpadDevice *tp, const PrecislideConfig *
 int ps_input_compute_geometry(const PsTouchpadDevice *tp, double *cx_mm, double *cy_mm,
                               double *w_mm, double *h_mm, double *spread_mm,
                               double *angle_rad, int *valid_spread);
+int ps_input_get_slot_mm(const PsTouchpadDevice *tp, int slot, double *x_mm, double *y_mm);
 int ps_input_process_event(PsTouchpadDevice *tp, int dev_index, const struct input_event *ev,
                            long long ev_ms, PsInputFrame *out, int out_cap);
 int ps_input_read_touchpad(PsInputManager *im, int dev_index, PsInputFrame *out, int out_cap);

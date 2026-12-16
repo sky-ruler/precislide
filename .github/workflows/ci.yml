@@ -73,3 +73,16 @@ jobs:
         run: |
           make CFLAGS="-O2 -Wall -Wextra -Wpedantic -Werror -std=c11 -D_POSIX_C_SOURCE=200809L"
           make CFLAGS="-O2 -Wall -Wextra -Wpedantic -Werror -std=c11 -D_POSIX_C_SOURCE=200809L" test
+
+  build-studio-rust-slint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust & Linux GPU/Wayland dev libs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwayland-dev libxkbcommon-dev libfontconfig1-dev libfreetype6-dev libgl-dev libegl-dev libx11-dev libxcb-shape0-dev libxcb-xfixes0-dev pkg-config
+      - name: Check & test precislide-studio (Rust + Slint UI)
+        run: |
+          cargo test --manifest-path studio/Cargo.toml
+          cargo check --manifest-path studio/Cargo.toml --release

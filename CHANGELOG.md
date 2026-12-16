@@ -7,10 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Planned (`v0.5.0+`)
-- **`precislide-studio` (`Rust + Slint`)**: Standalone GPU custom dark-studio console connecting via `$XDG_RUNTIME_DIR/precislide-ctl.sock` for 140Hz touchpad stage preview, interactive velocity spline editing, visual gesture/target patchbay, and 15s auto-revert safety confirm
+### Planned (`v0.6.0+`)
 - **`precislide-osd`**: Optional compositor-agnostic `wlr-layer-shell` translucent HUD for minimal WMs
-- Multi-distro `.deb`, `.rpm`, `APKBUILD`, `flake.nix`, and `libFuzzer` / trace replay pipeline
+- Golden hardware trace corpus + `libFuzzer` CI targets + `1,000x` `SIGHUP` leak soak gate
+- Multi-distro `.deb`, `.rpm`, `APKBUILD`, `flake.nix`, and standalone `precislide-studio` release artifacts
+
+## [0.5.0] - 2026-12-17
+
+### Added
+- **`precislide-studio` (`studio/` — `Rust + Slint` Custom Obsidian Telemetry Console)**:
+  - Single-binary standalone GUI (`FemtoVG` OpenGL ES + pure-Rust Software CPU fallback, native Wayland & X11, zero Qt/WebKit/GTK bloat)
+  - **Live Touchpad Hologram Stage**: Proportional `mm` pad canvas rendering active individual finger slots (`pts`), centroid beacon, velocity/gain gauges, active rule indicator, and **Dry-Run Sandbox** toggle streamed at native hardware rate over `precislide-ctl.sock`
+  - **Velocity Curve & Physics Lab**: Live GPU-rendered spline path + real-time moving velocity marker, 1-click feel presets (*OG Zero-Lag*, *macOS Silk*, *Win11 Hybrid*, *Studio Fine*), and instant shape/filter/scale toggles
+  - **Gesture Matrix & Target Patchbay**: Multi-finger rule creator/inspector + live auto-discovered PipeWire app streams, internal/DDC monitors, MPRIS players, and keyboard backlight targets
+  - **15-Second Safety Guard**: Atomic `~/.config/precislide/config.toml` saves with automatic revert on countdown expiry or 1-click rollback + XDG desktop launcher ([precislide-studio.desktop](packaging/xdg/precislide-studio.desktop))
+- **Daemon Studio Enhancements ([src/daemon/main.c](src/daemon/main.c))**: Added individual active slot coordinates (`pts`), matched `rule`, and `uinput`/`peers` doctor status inside `precislide-ctl.sock` telemetry frames
 
 ## [0.4.0] - 2026-12-17
 

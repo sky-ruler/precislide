@@ -1,0 +1,21 @@
+[package]
+name = "precislide-studio"
+version = "0.5.0"
+edition = "2021"
+description = "Artistic zero-bloat GPU telemetry console and customization studio for precislide"
+license = "MIT"
+
+[dependencies]
+slint = { version = "1.9", default-features = false, features = ["compat-1-2", "std", "backend-winit", "renderer-femtovg", "renderer-software", "accessibility"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+toml = "0.8"
+
+[build-dependencies]
+slint-build = "1.9"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = "symbols"
+codegen-units = 1

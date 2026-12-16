@@ -1,0 +1,293 @@
+import { Theme } from "theme.slint";
+
+export component GlassCard inherits Rectangle {
+    background: Theme.bg_card;
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: Theme.border_hairline;
+}
+
+export component SectionTitle inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> subtitle;
+    spacing: 10px;
+    alignment: space-between;
+
+    VerticalLayout {
+        spacing: 2px;
+        Text {
+            text: root.title;
+            color: Theme.text_primary;
+            font-size: 14px;
+            font-weight: 700;
+            letter-spacing: 0.4px;
+        }
+        if root.subtitle != "": Text {
+            text: root.subtitle;
+            color: Theme.text_secondary;
+            font-size: 11px;
+        }
+    }
+}
+
+export component StatusPill inherits Rectangle {
+    in property <string> label;
+    in property <color> dot_color: Theme.emerald;
+    in property <color> pill_bg: Theme.emerald_soft;
+    height: 26px;
+    border-radius: 13px;
+    background: root.pill_bg;
+    border-width: 1px;
+    border-color: root.dot_color;
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 12px;
+        spacing: 7px;
+        alignment: center;
+
+        Rectangle {
+            width: 7px;
+            height: 7px;
+            border-radius: 4px;
+            y: (parent.height - self.height) / 2;
+            background: root.dot_color;
+        }
+        Text {
+            text: root.label;
+            color: Theme.text_primary;
+            font-size: 11px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component StudioButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> primary: false;
+    in property <bool> danger: false;
+    in property <bool> selected: false;
+    callback clicked();
+
+    height: 32px;
+    border-radius: 8px;
+    background: root.danger ? (touch.has-hover ? #F43F5E44 : Theme.crimson_soft)
+              : root.primary ? (touch.has-hover ? #22D3EE40 : #22D3EE29)
+              : root.selected ? #818CF82E
+              : (touch.has-hover ? Theme.bg_card_hover : Theme.bg_well);
+    border-width: 1px;
+    border-color: root.danger ? Theme.crimson
+                : (root.primary || root.selected) ? Theme.cyan
+                : Theme.border_hairline;
+
+    animate background { duration: 120ms; }
+    animate border-color { duration: 120ms; }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        alignment: center;
+        Text {
+            text: root.label;
+            color: root.danger ? #FDA4AF : (root.primary || root.selected) ? Theme.cyan : Theme.text_primary;
+            font-size: 12px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component TogglePill inherits Rectangle {
+    in-out property <bool> checked;
+    in property <string> label;
+    callback toggled(bool);
+
+    height: 30px;
+    background: transparent;
+
+    HorizontalLayout {
+        spacing: 10px;
+        alignment: space-between;
+        Text {
+            text: root.label;
+            color: Theme.text_primary;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+        track := Rectangle {
+            width: 42px;
+            height: 22px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 11px;
+            background: root.checked ? #22D3EE36 : Theme.bg_well;
+            border-width: 1px;
+            border-color: root.checked ? Theme.cyan : Theme.border_hairline;
+            animate background { duration: 140ms; }
+
+            Rectangle {
+                width: 16px;
+                height: 16px;
+                y: 3px;
+                x: root.checked ? 23px : 3px;
+                border-radius: 8px;
+                background: root.checked ? Theme.cyan : Theme.text_muted;
+                animate x { duration: 150ms; easing: ease-out-quad; }
+            }
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+}
+
+export component NeonSlider inherits VerticalLayout {
+    in property <string> label;
+    in property <string> unit: "";
+    in property <float> min_val: 0.0;
+    in property <float> max_val: 1.0;
+    in-out property <float> value: 0.5;
+    callback changed(float);
+
+    spacing: 5px;
+
+    HorizontalLayout {
+        alignment: space-between;
+        Text {
+            text: root.label;
+            color: Theme.text_secondary;
+            font-size: 11px;
+            font-weight: 500;
+        }
+        Text {
+            text: Math.round(root.value * 100.0) / 100.0 + (root.unit != "" ? " " + root.unit : "");
+            color: Theme.cyan;
+            font-size: 11px;
+            font-weight: 700;
+        }
+    }
+
+    bar := Rectangle {
+        height: 18px;
+        background: transparent;
+
+        Rectangle {
+            y: 6px;
+            height: 6px;
+            width: parent.width;
+            border-radius: 3px;
+            background: Theme.bg_well;
+            border-width: 1px;
+            border-color: Theme.border_hairline;
+
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                height: 6px;
+                border-radius: 3px;
+                width: Math.max(6px, parent.width * Math.clamp((root.value - root.min_val) / Math.max(0.0001, root.max_val - root.min_val), 0.0, 1.0));
+                background: @linear-gradient(90deg, Theme.indigo 0%, Theme.cyan 100%);
+            }
+        }
+
+        Rectangle {
+            width: 14px;
+            height: 14px;
+            y: 2px;
+            x: Math.clamp(parent.width * Math.clamp((root.value - root.min_val) / Math.max(0.0001, root.max_val - root.min_val), 0.0, 1.0) - 7px, 0px, parent.width - 14px);
+            border-radius: 7px;
+            background: #F8FAFC;
+            border-width: 2px;
+            border-color: Theme.cyan;
+        }
+
+        ta := TouchArea {
+            mouse-cursor: ew-resize;
+            moved => {
+                if self.pressed {
+                    root.value = root.min_val + (root.max_val - root.min_val) * Math.clamp(self.mouse-x / Math.max(1px, bar.width), 0.0, 1.0);
+                    root.changed(root.value);
+                }
+            }
+            pointer-event(ev) => {
+                if ev.kind == PointerEventKind.down {
+                    root.value = root.min_val + (root.max_val - root.min_val) * Math.clamp(self.mouse-x / Math.max(1px, bar.width), 0.0, 1.0);
+                    root.changed(root.value);
+                }
+            }
+        }
+    }
+}
+
+export component NavTab inherits Rectangle {
+    in property <string> label;
+    in property <string> badge: "";
+    in property <bool> active: false;
+    callback clicked();
+
+    height: 40px;
+    border-radius: 10px;
+    background: root.active ? #22D3EE1A : (ta.has-hover ? Theme.bg_card : transparent);
+    border-width: 1px;
+    border-color: root.active ? #22D3EE66 : transparent;
+    animate background { duration: 120ms; }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 8px;
+        alignment: space-between;
+
+        HorizontalLayout {
+            spacing: 8px;
+            Rectangle {
+                width: 4px;
+                height: 16px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 2px;
+                background: root.active ? Theme.cyan : transparent;
+            }
+            Text {
+                text: root.label;
+                color: root.active ? Theme.text_primary : Theme.text_secondary;
+                font-size: 12px;
+                font-weight: root.active ? 700 : 500;
+                vertical-alignment: center;
+            }
+        }
+        if root.badge != "": Rectangle {
+            height: 18px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 9px;
+            background: Theme.bg_well;
+            border-width: 1px;
+            border-color: Theme.border_hairline;
+            HorizontalLayout {
+                padding-left: 6px;
+                padding-right: 6px;
+                Text {
+                    text: root.badge;
+                    color: Theme.cyan;
+                    font-size: 10px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}

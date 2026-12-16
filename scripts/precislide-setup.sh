@@ -88,9 +88,11 @@ cmd_install() {
         backup_file "${SYSTEMD_USER_DIR}/gesture-sliderd.service" "systemd/gesture-sliderd.service"
         backup_file "${BINDIR}/precislided" "bin/precislided"
         backup_file "${BINDIR}/precislide-ctl" "bin/precislide-ctl"
+        backup_file "${BINDIR}/precislide-studio" "bin/precislide-studio"
         backup_file "${BINDIR}/precislide-setup" "bin/precislide-setup"
         backup_file "${PREFIX}/share/precislide/config.toml.example" "share/precislide/config.toml.example"
         backup_file "${DESKTOP_FILE}" "applications/precislide-revert.desktop"
+        backup_file "${DATA_HOME}/applications/precislide-studio.desktop" "applications/precislide-studio.desktop"
 
         local legacy_active="0"
         local legacy_enabled="0"
@@ -125,6 +127,11 @@ EOF
     # Install binaries + setup helper
     if [[ -f "${repo_dir}/Makefile" ]]; then
         make -C "${repo_dir}" PREFIX="${PREFIX}" SYSTEMD_USER_DIR="${SYSTEMD_USER_DIR}" install
+        if [[ -x "${repo_dir}/studio/target/release/precislide-studio" ]]; then
+            install -d "${BINDIR}" "${DATA_HOME}/applications"
+            install -m 0755 "${repo_dir}/studio/target/release/precislide-studio" "${BINDIR}/precislide-studio"
+            install -m 0644 "${repo_dir}/packaging/xdg/precislide-studio.desktop" "${DATA_HOME}/applications/precislide-studio.desktop"
+        fi
     fi
     install -d "${BINDIR}" "${CFG_HOME}/precislide" "${DATA_HOME}/applications"
     install -m 0755 "${BASH_SOURCE[0]}" "${BINDIR}/precislide-setup"
@@ -235,9 +242,11 @@ cmd_revert() {
     restore_or_remove "systemd/gesture-sliderd.service" "${SYSTEMD_USER_DIR}/gesture-sliderd.service"
     restore_or_remove "bin/precislided" "${BINDIR}/precislided"
     restore_or_remove "bin/precislide-ctl" "${BINDIR}/precislide-ctl"
+    restore_or_remove "bin/precislide-studio" "${BINDIR}/precislide-studio"
     restore_or_remove "bin/precislide-setup" "${BINDIR}/precislide-setup"
     restore_or_remove "share/precislide/config.toml.example" "${PREFIX}/share/precislide/config.toml.example"
     restore_or_remove "applications/precislide-revert.desktop" "${DESKTOP_FILE}"
+    restore_or_remove "applications/precislide-studio.desktop" "${DATA_HOME}/applications/precislide-studio.desktop"
 
     if systemd_user_available; then
         systemctl --user daemon-reload

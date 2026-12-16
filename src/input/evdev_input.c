@@ -405,6 +405,20 @@ static double unit_to_mm_y(const PsTouchpadDevice *tp, double u) {
     return (span > 0.0) ? (rel / span) * 70.0 : 0.0;
 }
 
+int ps_input_get_slot_mm(const PsTouchpadDevice *tp, int slot, double *x_mm, double *y_mm) {
+    if (!tp || slot < 0 || slot >= PRECISLIDE_MAX_SLOTS || !tp->slot_active[slot]) return 0;
+    double mx = unit_to_mm_x(tp, (double)tp->slot_x[slot]);
+    double my = unit_to_mm_y(tp, (double)tp->slot_y[slot]);
+    if (tp->swap_xy) {
+        double tmp = mx;
+        mx = my;
+        my = tmp;
+    }
+    if (x_mm) *x_mm = mx;
+    if (y_mm) *y_mm = my;
+    return 1;
+}
+
 int ps_input_compute_geometry(const PsTouchpadDevice *tp, double *cx_mm, double *cy_mm,
                               double *w_mm, double *h_mm, double *spread_mm,
                               double *angle_rad, int *valid_spread) {

@@ -513,11 +513,14 @@ static void stream_line_cb(void *ctx, PsIpcStreamClient *cli, const char *line) 
     StreamHandlerCtx *sh = (StreamHandlerCtx *)ctx;
     if (!sh || !cli || !line) return;
     if (strstr(line, "\"hello\"") != NULL) {
-        char resp[512];
+        char resp[640];
+        char peers[128] = "";
+        int peer_cnt = ps_ctx_detect_competing_daemons(peers, sizeof(peers));
         int n = snprintf(resp, sizeof(resp),
                          "{\"op\":\"hello\",\"version\":\"%s\",\"mode\":\"%s\","
                          "\"audio\":\"%s\",\"bright\":\"%s\",\"bright_ext\":\"%s\","
-                         "\"kbd_bright\":\"%s\",\"osd\":\"%s\",\"touchpads\":%d}\n",
+                         "\"kbd_bright\":\"%s\",\"osd\":\"%s\",\"touchpads\":%d,"
+                         "\"uinput\":%d,\"peers\":%d}\n",
                          PRECISLIDE_VERSION,
                          sh->eff_mode == PS_MODE_HYBRID ? "hybrid" :
                          sh->eff_mode == PS_MODE_IPC_ONLY ? "ipc_only" : "standalone",
@@ -526,7 +529,9 @@ static void stream_line_cb(void *ctx, PsIpcStreamClient *cli, const char *line) 
                          sh->st->bright_ext ? sh->st->bright_ext->name : "none",
                          sh->st->bright_kbd ? sh->st->bright_kbd->name : "none",
                          sh->st->osd ? sh->st->osd->name : "none",
-                         sh->im->count);
+                         sh->im->count,
+                         sh->st->actions ? sh->st->actions->uinput_ready : 0,
+                         peer_cnt);
         if (n > 0) ps_ipc_stream_send_line(cli, resp, (size_t)n);
     } else if (strstr(line, "\"probe_targets\"") != NULL) {
         char resp[2048];
@@ -1040,16 +1045,31 @@ int main(int argc, char **argv) {
                 }
 
                 if (has_telem && fr->kind == PS_INPUT_EV_FRAME) {
-                    char tmsg[320];
+                    char pts_buf[192] = "[";
+                    size_t poff = 1;
+                    int pfirst = 1;
+                    for (int s = 0; s < PRECISLIDE_MAX_SLOTS && s < 5; s++) {
+                        double sx = 0.0, sy = 0.0;
+                        if (ps_input_get_slot_mm(&im.devs[i], s, &sx, &sy) && poff + 32 < sizeof(pts_buf)) {
+                            poff += (size_t)snprintf(pts_buf + poff, sizeof(pts_buf) - poff,
+                                                     "%s[%.1f,%.1f]", pfirst ? "" : ",", sx, sy);
+                            pfirst = 0;
+                        }
+                    }
+                    snprintf(pts_buf + poff, sizeof(pts_buf) - poff, "]");
+
+                    char tmsg[512];
                     int tn = snprintf(tmsg, sizeof(tmsg),
                                       "{\"op\":\"frame\",\"dev\":%d,\"fingers\":%d,\"slots\":%d,"
                                       "\"cx\":%.2f,\"cy\":%.2f,\"w\":%.1f,\"h\":%.1f,"
-                                      "\"vel\":%.3f,\"pct\":%d,\"target\":\"%s\",\"active\":%d}\n",
+                                      "\"vel\":%.3f,\"pct\":%d,\"target\":\"%s\",\"rule\":\"%s\","
+                                      "\"active\":%d,\"pts\":%s}\n",
                                       fr->dev_index, fr->finger_count, fr->active_slots,
                                       fr->cx_mm, fr->cy_mm, fr->pad_w_mm, fr->pad_h_mm,
                                       st.last_vel, st.last_sent_int,
                                       st.active ? target_kind_name(st.target_kind) : "none",
-                                      st.active);
+                                      (st.active && st.rule) ? st.rule->id : "",
+                                      st.active, pts_buf);
                     if (tn > 0) ps_ipc_stream_broadcast_telemetry(&stream_hub, tmsg, (size_t)tn, NULL);
                 }
             }

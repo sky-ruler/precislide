@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=precislide Studio
+GenericName=Precision Touchpad Console
+Comment=Live 140Hz touchpad telemetry, response curve lab, and customization studio
+Exec=precislide-studio
+Icon=input-touchpad
+Terminal=false
+Categories=Settings;HardwareSettings;AudioVideo;
+StartupNotify=true

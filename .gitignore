@@ -1,6 +1,7 @@
 # Build outputs
 /build/
 /bin/
+/studio/target/
 *.o
 *.a
 *.so
