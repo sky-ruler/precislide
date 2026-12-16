@@ -5,5 +5,9 @@ SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_TOUCHPAD}=="1", TAG+="uaccess
 # Allow local active seat users access to /dev/uinput for universal key/scroll gestures.
 KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", GROUP="input", MODE="0660"
 
-# Allow members of the 'video' group to adjust sysfs backlight on non-systemd init systems.
+# Allow active seat users / video group to adjust sysfs backlight & keyboard LEDs without root.
 ACTION=="add", SUBSYSTEM=="backlight", RUN+="/bin/chgrp video /sys$devpath/brightness", RUN+="/bin/chmod g+w /sys$devpath/brightness"
+ACTION=="add", SUBSYSTEM=="leds", KERNEL=="*kbd_backlight*", RUN+="/bin/chgrp video /sys$devpath/brightness", RUN+="/bin/chmod g+w /sys$devpath/brightness"
+
+# Allow active seat users / i2c group access to external monitor DDC/CI buses (/dev/i2c-*).
+SUBSYSTEM=="i2c-dev", KERNEL=="i2c-*", TAG+="uaccess", GROUP="i2c", MODE="0660"

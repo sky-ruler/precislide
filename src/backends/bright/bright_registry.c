@@ -9,6 +9,10 @@ extern PsBrightBackend ps_bright_kde;
 extern PsBrightBackend ps_bright_gnome;
 extern PsBrightBackend ps_bright_logind;
 #endif
+#ifdef PRECISLIDE_HAVE_DDCUTIL
+extern PsBrightBackend ps_bright_ddc;
+#endif
+extern PsBrightBackend ps_bright_kbd;
 extern PsBrightBackend ps_bright_sysfs;
 
 static int null_bright_init(PsBrightBackend *self, const PrecislideConfig *cfg) {
@@ -73,5 +77,27 @@ PsBrightBackend *ps_bright_select(const PrecislideConfig *cfg) {
     }
 
     PS_WARN("No working brightness backend available yet; will retry lazily");
+    return &ps_bright_null;
+}
+
+PsBrightBackend *ps_bright_select_ext(const PrecislideConfig *cfg) {
+#ifdef PRECISLIDE_HAVE_DDCUTIL
+    if (ps_bright_ddc.init(&ps_bright_ddc, cfg) == 0) {
+        PS_INFO("External monitor backend selected: %s (native_max=%d)",
+                ps_bright_ddc.name, ps_bright_ddc.native_max);
+        return &ps_bright_ddc;
+    }
+#else
+    (void)cfg;
+#endif
+    return &ps_bright_null;
+}
+
+PsBrightBackend *ps_bright_select_kbd(const PrecislideConfig *cfg) {
+    if (ps_bright_kbd.init(&ps_bright_kbd, cfg) == 0) {
+        PS_INFO("Keyboard backlight backend selected: %s (native_max=%d)",
+                ps_bright_kbd.name, ps_bright_kbd.native_max);
+        return &ps_bright_kbd;
+    }
     return &ps_bright_null;
 }

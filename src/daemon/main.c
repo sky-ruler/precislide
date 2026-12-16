@@ -24,14 +24,20 @@ typedef struct {
     const PrecislideConfig *cfg;
     PsAudioBackend *audio;
     PsBrightBackend *bright;
+    PsBrightBackend *bright_ext;
+    PsBrightBackend *bright_kbd;
     PsOsdBackend *osd;
     PsActionDispatcher *actions;
     PsAsyncWorker *worker;
+    PsIpcStreamHub *stream_hub;
 
     /* Active continuous session state */
     int active;
+    int dry_run;
     PsTargetKind target_kind;
     char custom_path[192];
+    char app_filter[64];
+    PsFocusSnapshot focus;
     const PsGestureRule *rule;
     double target_pct;
     double max_pct;
@@ -91,11 +97,22 @@ static void print_usage(const char *argv0) {
            argv0, PRECISLIDE_VERSION);
 }
 
+enum {
+    WORKER_JOB_DDC_BRIGHT = 0,
+    WORKER_JOB_KBD_BRIGHT = 1,
+    WORKER_JOB_MPRIS_SEEK = 2
+};
+
 static void async_worker_cb(void *ctx, int job_type, int value) {
     DaemonState *st = (DaemonState *)ctx;
-    (void)st;
-    (void)job_type;
-    (void)value;
+    if (!st) return;
+    if (job_type == WORKER_JOB_DDC_BRIGHT && st->bright_ext && st->bright_ext->apply) {
+        st->bright_ext->apply(st->bright_ext, (double)value);
+    } else if (job_type == WORKER_JOB_KBD_BRIGHT && st->bright_kbd && st->bright_kbd->apply) {
+        st->bright_kbd->apply(st->bright_kbd, (double)value);
+    } else if (job_type == WORKER_JOB_MPRIS_SEEK) {
+        ps_actions_mpris_seek((long long)value * 1000LL);
+    }
 }
 
 static void lazy_retry_backends(DaemonState *st, long long t_now) {
@@ -135,8 +152,21 @@ static int slider_begin(DaemonState *st, PsTargetKind target, const char *custom
     double cur = 50.0;
     double min_p = 0.0, max_p = 100.0;
 
+    ps_ctx_get_snapshot(&st->focus);
+
     if (target == PS_TARGET_VOL) {
         if (!st->audio || st->audio->fetch(st->audio, &cur) != 0) return -1;
+        max_p = (rule && rule->max_val > 0.0) ? rule->max_val : (double)st->cfg->max_volume_pct;
+        cur = ps_scale_from_device(cur, max_p, st->cfg->audio_scale, 1.8);
+    } else if (target == PS_TARGET_MIC) {
+        if (!st->audio || !st->audio->fetch_mic || st->audio->fetch_mic(st->audio, &cur) != 0) return -1;
+    } else if (target == PS_TARGET_APP_VOL) {
+        const char *filt = (custom_path && *custom_path) ? custom_path : "focused";
+        snprintf(st->app_filter, sizeof(st->app_filter), "%s", filt);
+        if (!st->audio || !st->audio->fetch_app ||
+            st->audio->fetch_app(st->audio, st->app_filter, st->focus.pid, st->focus.app, &cur) != 0) {
+            return -1;
+        }
         max_p = (rule && rule->max_val > 0.0) ? rule->max_val : (double)st->cfg->max_volume_pct;
         cur = ps_scale_from_device(cur, max_p, st->cfg->audio_scale, 1.8);
     } else if (target == PS_TARGET_BRIGHT) {
@@ -144,6 +174,12 @@ static int slider_begin(DaemonState *st, PsTargetKind target, const char *custom
         min_p = (rule && rule->min_val > 0.0) ? rule->min_val : (double)st->cfg->min_brightness_pct;
         max_p = (rule && rule->max_val > 0.0) ? rule->max_val : 100.0;
         cur = ps_scale_from_device(cur, max_p, st->cfg->bright_scale, 1.8);
+    } else if (target == PS_TARGET_BRIGHT_EXT) {
+        if (!st->bright_ext || st->bright_ext->fetch(st->bright_ext, &cur) != 0) return -1;
+    } else if (target == PS_TARGET_KBD_BRIGHT) {
+        if (!st->bright_kbd || st->bright_kbd->fetch(st->bright_kbd, &cur) != 0) return -1;
+    } else if (target == PS_TARGET_MEDIA_SCRUB) {
+        cur = 50.0;
     } else if (target == PS_TARGET_PIPE || target == PS_TARGET_UNIX) {
         cur = 50.0;
         if (custom_path) snprintf(st->custom_path, sizeof(st->custom_path), "%s", custom_path);
@@ -203,10 +239,37 @@ static void slider_apply_delta(DaemonState *st, double norm_d, double dt_sec,
         if (dev_int != st->last_sent_int) {
             st->last_sent_int = dev_int;
             st->last_sent_raw = dev_pct;
-            st->audio->apply(st->audio, (double)dev_int, delta_sign);
-            if (st->osd && !st->osd_silent) {
-                st->last_osd_ms = t_now;
-                st->osd->show_volume(st->osd, dev_int, st->osd_icon, st->osd_label);
+            if (!st->dry_run) {
+                st->audio->apply(st->audio, (double)dev_int, delta_sign);
+                if (st->osd && !st->osd_silent) {
+                    st->last_osd_ms = t_now;
+                    st->osd->show_volume(st->osd, dev_int, st->osd_icon, st->osd_label);
+                }
+            }
+        }
+    } else if (st->target_kind == PS_TARGET_MIC && st->audio && st->audio->apply_mic) {
+        int dev_int = q_pct;
+        if (dev_int != st->last_sent_int) {
+            st->last_sent_int = dev_int;
+            st->last_sent_raw = (double)dev_int;
+            if (!st->dry_run) st->audio->apply_mic(st->audio, (double)dev_int, delta_sign);
+        }
+    } else if (st->target_kind == PS_TARGET_APP_VOL && st->audio && st->audio->apply_app) {
+        double dev_pct = ps_scale_to_device(
+            (step_pct > 0.5) ? (double)q_pct : st->target_pct,
+            st->max_pct, st->cfg->audio_scale, 1.8);
+        int dev_int = (int)llround(dev_pct);
+        if (dev_int != st->last_sent_int) {
+            st->last_sent_int = dev_int;
+            st->last_sent_raw = dev_pct;
+            if (!st->dry_run) {
+                st->audio->apply_app(st->audio, st->app_filter, st->focus.pid, st->focus.app,
+                                     (double)dev_int, delta_sign);
+                if (st->osd && !st->osd_silent) {
+                    st->last_osd_ms = t_now;
+                    st->osd->show_volume(st->osd, dev_int, st->osd_icon,
+                                         st->focus.app[0] ? st->focus.app : st->osd_label);
+                }
             }
         }
     } else if (st->target_kind == PS_TARGET_BRIGHT && st->bright) {
@@ -219,13 +282,13 @@ static void slider_apply_delta(DaemonState *st, double norm_d, double dt_sec,
         if (raw_capable) {
             if (force_flush || fabs(dev_pct - st->last_sent_raw) >= 0.20) {
                 st->last_sent_raw = dev_pct;
-                st->bright->apply(st->bright, dev_pct);
+                if (!st->dry_run) st->bright->apply(st->bright, dev_pct);
             }
             if ((dev_int != st->last_sent_int || force_flush) && st->osd && !st->osd_silent &&
                 (t_now - st->last_osd_ms) >= 16) {
                 st->last_sent_int = dev_int;
                 st->last_osd_ms = t_now;
-                st->osd->show_brightness(st->osd, dev_int, st->osd_icon, st->osd_label);
+                if (!st->dry_run) st->osd->show_brightness(st->osd, dev_int, st->osd_icon, st->osd_label);
             } else if (dev_int != st->last_sent_int) {
                 st->last_sent_int = dev_int;
             }
@@ -238,17 +301,41 @@ static void slider_apply_delta(DaemonState *st, double norm_d, double dt_sec,
                 st->last_sent_int = dev_int;
                 st->last_sent_raw = (double)dev_int;
                 st->last_bright_dbus_ms = t_now;
-                st->bright->apply(st->bright, (double)dev_int);
-                if (st->osd && !st->osd_silent && !st->bright->handles_native_osd) {
-                    st->osd->show_brightness(st->osd, dev_int, st->osd_icon, st->osd_label);
+                if (!st->dry_run) {
+                    st->bright->apply(st->bright, (double)dev_int);
+                    if (st->osd && !st->osd_silent && !st->bright->handles_native_osd) {
+                        st->osd->show_brightness(st->osd, dev_int, st->osd_icon, st->osd_label);
+                    }
                 }
             }
         }
+    } else if (st->target_kind == PS_TARGET_BRIGHT_EXT && st->bright_ext) {
+        if (q_pct != st->last_sent_int) {
+            st->last_sent_int = q_pct;
+            st->last_sent_raw = (double)q_pct;
+            if (!st->dry_run && st->worker) {
+                ps_worker_submit(st->worker, WORKER_JOB_DDC_BRIGHT, q_pct);
+            }
+        }
+    } else if (st->target_kind == PS_TARGET_KBD_BRIGHT && st->bright_kbd) {
+        if (q_pct != st->last_sent_int) {
+            st->last_sent_int = q_pct;
+            st->last_sent_raw = (double)q_pct;
+            if (!st->dry_run && st->worker) {
+                ps_worker_submit(st->worker, WORKER_JOB_KBD_BRIGHT, q_pct);
+            }
+        }
+    } else if (st->target_kind == PS_TARGET_MEDIA_SCRUB) {
+        int seek_ms = (int)llround(dp * 600.0);
+        if (seek_ms != 0 && !st->dry_run && st->worker) {
+            ps_worker_submit(st->worker, WORKER_JOB_MPRIS_SEEK, seek_ms);
+        }
+        st->last_sent_int = q_pct;
     } else if (st->target_kind == PS_TARGET_PIPE || st->target_kind == PS_TARGET_UNIX) {
         double v01 = (st->max_pct > st->min_pct)
                      ? (st->target_pct - st->min_pct) / (st->max_pct - st->min_pct)
                      : 0.0;
-        ps_actions_write_custom_stream(st->target_kind, st->custom_path, v01);
+        if (!st->dry_run) ps_actions_write_custom_stream(st->target_kind, st->custom_path, v01);
         st->last_sent_int = q_pct;
     }
 }
@@ -310,6 +397,150 @@ static void execute_gesture_output(DaemonState *st, const PsGestureOutput *ev, l
         break;
     case PS_GEV_NONE:
         break;
+    }
+}
+
+static int target_is_vertical(PsTargetKind t) {
+    return (t == PS_TARGET_VOL || t == PS_TARGET_MIC ||
+            t == PS_TARGET_APP_VOL || t == PS_TARGET_SCROLL_V ||
+            t == PS_TARGET_KBD_BRIGHT);
+}
+
+static const char *target_kind_name(PsTargetKind t) {
+    switch (t) {
+    case PS_TARGET_VOL: return "vol";
+    case PS_TARGET_BRIGHT: return "bright";
+    case PS_TARGET_MIC: return "mic";
+    case PS_TARGET_APP_VOL: return "app_vol";
+    case PS_TARGET_BRIGHT_EXT: return "bright_ext";
+    case PS_TARGET_KBD_BRIGHT: return "kbd_bright";
+    case PS_TARGET_MEDIA_SCRUB: return "media_scrub";
+    case PS_TARGET_SCROLL_V: return "scroll_v";
+    case PS_TARGET_SCROLL_H: return "scroll_h";
+    case PS_TARGET_ZOOM: return "zoom";
+    case PS_TARGET_PIPE: return "pipe";
+    case PS_TARGET_UNIX: return "unix";
+    default: return "none";
+    }
+}
+
+typedef struct {
+    DaemonState *st;
+    PsInputManager *im;
+    PsGestureEngine *ge;
+    PsOperationMode eff_mode;
+} StreamHandlerCtx;
+
+static void append_json_escaped(char *buf, size_t cap, size_t *off, const char *s) {
+    if (!buf || !off || !s) return;
+    while (*s && *off + 4 < cap) {
+        char c = *s++;
+        if (c == '"' || c == '\\') {
+            buf[(*off)++] = '\\';
+            buf[(*off)++] = c;
+        } else if ((unsigned char)c >= 0x20) {
+            buf[(*off)++] = c;
+        }
+    }
+    buf[*off] = '\0';
+}
+
+static void build_targets_json(const StreamHandlerCtx *sh, char *buf, size_t cap) {
+    size_t off = 0;
+    DaemonState *st = sh->st;
+    PsInputManager *im = sh->im;
+    PsFocusSnapshot focus = {0};
+    ps_ctx_get_snapshot(&focus);
+
+    off += (size_t)snprintf(buf + off, cap - off,
+                            "{\"op\":\"targets\",\"version\":\"%s\",\"focus\":{\"app\":\"",
+                            PRECISLIDE_VERSION);
+    append_json_escaped(buf, cap, &off, focus.app);
+    off += (size_t)snprintf(buf + off, cap - off, "\",\"pid\":%d},\"audio_backend\":\"%s\",\"streams\":[",
+                            focus.pid, st->audio ? st->audio->name : "none");
+
+    PsAudioEntry aentries[PS_AUDIO_MAX_ENTRIES];
+    int ac = (st->audio && st->audio->list_entries)
+             ? st->audio->list_entries(st->audio, aentries, PS_AUDIO_MAX_ENTRIES) : 0;
+    int first = 1;
+    for (int i = 0; i < ac && off + 160 < cap; i++) {
+        if (!aentries[i].is_stream) continue;
+        off += (size_t)snprintf(buf + off, cap - off, "%s{\"id\":%u,\"pid\":%d,\"pct\":%d,\"app\":\"",
+                                first ? "" : ",", aentries[i].id, aentries[i].pid,
+                                (int)llround(aentries[i].pct));
+        append_json_escaped(buf, cap, &off, aentries[i].app_name);
+        off += (size_t)snprintf(buf + off, cap - off, "\"}");
+        first = 0;
+    }
+
+    off += (size_t)snprintf(buf + off, cap - off, "],\"monitors\":[");
+    int mfirst = 1;
+    double bcur = 0.0;
+    if (st->bright && st->bright->fetch(st->bright, &bcur) == 0 && off + 128 < cap) {
+        off += (size_t)snprintf(buf + off, cap - off, "{\"id\":\"internal\",\"label\":\"%s\",\"pct\":%d,\"ext\":false}",
+                                st->bright->name, (int)llround(bcur));
+        mfirst = 0;
+    }
+    PsMonitorEntry mons[8];
+    int mc = (st->bright_ext && st->bright_ext->list_monitors)
+             ? st->bright_ext->list_monitors(st->bright_ext, mons, 8) : 0;
+    for (int i = 0; i < mc && off + 128 < cap; i++) {
+        off += (size_t)snprintf(buf + off, cap - off, "%s{\"id\":\"%s\",\"label\":\"",
+                                mfirst ? "" : ",", mons[i].id);
+        append_json_escaped(buf, cap, &off, mons[i].label);
+        off += (size_t)snprintf(buf + off, cap - off, "\",\"pct\":%d,\"ext\":true}", (int)llround(mons[i].pct));
+        mfirst = 0;
+    }
+
+    char players[256] = "";
+    ps_actions_mpris_list(players, sizeof(players));
+    off += (size_t)snprintf(buf + off, cap - off,
+                            "],\"kbd_backlight\":\"%s\",\"mpris\":\"%s\",\"touchpads\":[",
+                            st->bright_kbd ? st->bright_kbd->name : "none", players);
+    for (int i = 0; i < im->count && off + 128 < cap; i++) {
+        double w = 100.0, h = 70.0;
+        ps_input_compute_geometry(&im->devs[i], NULL, NULL, &w, &h, NULL, NULL, NULL);
+        off += (size_t)snprintf(buf + off, cap - off, "%s{\"path\":\"%s\",\"name\":\"",
+                                i == 0 ? "" : ",", im->devs[i].path);
+        append_json_escaped(buf, cap, &off, im->devs[i].name);
+        off += (size_t)snprintf(buf + off, cap - off, "\",\"w_mm\":%.1f,\"h_mm\":%.1f,\"bt\":%d}",
+                                w, h, im->devs[i].is_bluetooth);
+    }
+    snprintf(buf + off, cap - off, "]}\n");
+}
+
+static void stream_line_cb(void *ctx, PsIpcStreamClient *cli, const char *line) {
+    StreamHandlerCtx *sh = (StreamHandlerCtx *)ctx;
+    if (!sh || !cli || !line) return;
+    if (strstr(line, "\"hello\"") != NULL) {
+        char resp[512];
+        int n = snprintf(resp, sizeof(resp),
+                         "{\"op\":\"hello\",\"version\":\"%s\",\"mode\":\"%s\","
+                         "\"audio\":\"%s\",\"bright\":\"%s\",\"bright_ext\":\"%s\","
+                         "\"kbd_bright\":\"%s\",\"osd\":\"%s\",\"touchpads\":%d}\n",
+                         PRECISLIDE_VERSION,
+                         sh->eff_mode == PS_MODE_HYBRID ? "hybrid" :
+                         sh->eff_mode == PS_MODE_IPC_ONLY ? "ipc_only" : "standalone",
+                         sh->st->audio ? sh->st->audio->name : "none",
+                         sh->st->bright ? sh->st->bright->name : "none",
+                         sh->st->bright_ext ? sh->st->bright_ext->name : "none",
+                         sh->st->bright_kbd ? sh->st->bright_kbd->name : "none",
+                         sh->st->osd ? sh->st->osd->name : "none",
+                         sh->im->count);
+        if (n > 0) ps_ipc_stream_send_line(cli, resp, (size_t)n);
+    } else if (strstr(line, "\"probe_targets\"") != NULL) {
+        char resp[2048];
+        build_targets_json(sh, resp, sizeof(resp));
+        ps_ipc_stream_send_line(cli, resp, strlen(resp));
+    } else if (strstr(line, "\"subscribe\"") != NULL) {
+        cli->subscribed_telemetry = (strstr(line, "\"telemetry\":false") == NULL) ? 1 : 0;
+        cli->dry_run = (strstr(line, "\"dry_run\":true") != NULL) ? 1 : 0;
+        const char *ok = "{\"op\":\"subscribed\",\"ok\":true}\n";
+        ps_ipc_stream_send_line(cli, ok, strlen(ok));
+    } else if (strstr(line, "\"reload\"") != NULL) {
+        g_reload = 1;
+        const char *ok = "{\"op\":\"reloading\",\"ok\":true}\n";
+        ps_ipc_stream_send_line(cli, ok, strlen(ok));
     }
 }
 
@@ -376,8 +607,8 @@ static int run_benchmark(long frames) {
     double avg_us = ((double)sum_ns / (double)frames) / 1000.0;
     double p99_us = (double)p99 / 1000.0;
     double max_us = (double)max_ns / 1000.0;
-    printf("precislide bench (%ld frames): avg=%.2f us, p99=%.2f us, max=%.2f us (gate p99 < 500 us: %s)\n",
-           frames, avg_us, p99_us, max_us, p99_us < 500.0 ? "PASS" : "FAIL");
+    printf("precislide bench (%ld frames): avg=%.2f us, p99=%.2f us, max=%.2f us (gate p99 < 350 us: %s)\n",
+           frames, avg_us, p99_us, max_us, p99_us < 350.0 ? "PASS" : "FAIL");
     free(lat_ns);
     return p99_us < 500.0 ? 0 : 1;
 }
@@ -499,6 +730,7 @@ int main(int argc, char **argv) {
 
     int lock_fd = -1;
     int sfd = -1;
+    PsIpcStreamHub stream_hub = {.listen_fd = -1};
     if (!monitor_only) {
         lock_fd = ps_ipc_acquire_lock(cfg.lock_path);
         if (lock_fd < 0) return 1;
@@ -507,6 +739,9 @@ int main(int argc, char **argv) {
             ps_ipc_release_lock(lock_fd, cfg.lock_path);
             return 1;
         }
+        char spath[108] = "";
+        ps_ipc_derive_stream_path(cfg.socket_path, spath, sizeof(spath));
+        if (spath[0]) ps_ipc_stream_open(&stream_hub, spath);
     }
 
     PsInputManager im;
@@ -525,11 +760,15 @@ int main(int argc, char **argv) {
 
     DaemonState st = {0};
     st.cfg = &cfg;
+    st.stream_hub = &stream_hub;
     PsActionDispatcher actions = {0};
     if (!monitor_only) {
+        ps_ctx_init();
         ps_actions_init(&actions);
         st.audio = ps_audio_select(&cfg);
         st.bright = ps_bright_select(&cfg);
+        st.bright_ext = ps_bright_select_ext(&cfg);
+        st.bright_kbd = ps_bright_select_kbd(&cfg);
         st.osd = ps_osd_select(&cfg);
         st.worker = ps_worker_create(async_worker_cb, &st);
     }
@@ -539,6 +778,7 @@ int main(int argc, char **argv) {
     ps_gesture_init(&ge, &cfg);
     ps_filter_init(&st.ipc_filter, cfg.filter_mode, cfg.min_cutoff_hz, cfg.beta);
 
+    StreamHandlerCtx sh_ctx = {.st = &st, .im = &im, .ge = &ge, .eff_mode = eff_mode};
     PsRuntimeContext rctx = {0};
     long long last_lock_check_ms = 0;
 
@@ -560,12 +800,16 @@ int main(int argc, char **argv) {
                 ps_gesture_reset(&ge, &next_cfg);
                 if (st.audio) st.audio->destroy(st.audio);
                 if (st.bright) st.bright->destroy(st.bright);
+                if (st.bright_ext) st.bright_ext->destroy(st.bright_ext);
+                if (st.bright_kbd) st.bright_kbd->destroy(st.bright_kbd);
                 if (st.osd) st.osd->destroy(st.osd);
                 cfg = next_cfg;
                 ps_log_set_level(cfg.log_level);
                 for (int i = 0; i < im.count; i++) ps_input_apply_device_config(&im.devs[i], &cfg);
                 st.audio = ps_audio_select(&cfg);
                 st.bright = ps_bright_select(&cfg);
+                st.bright_ext = ps_bright_select_ext(&cfg);
+                st.bright_kbd = ps_bright_select_kbd(&cfg);
                 st.osd = ps_osd_select(&cfg);
                 PS_INFO("Transactional reload succeeded");
             } else {
@@ -573,12 +817,31 @@ int main(int argc, char **argv) {
             }
         }
 
-        struct pollfd pfds[2 + (PRECISLIDE_MAX_TOUCHPADS * 2)];
+        struct pollfd pfds[4 + PS_IPC_STREAM_MAX_CLIENTS + (PRECISLIDE_MAX_TOUCHPADS * 2)];
         int nfds = 0;
         int ipc_idx = -1;
         if (sfd >= 0) {
             ipc_idx = nfds;
             pfds[nfds++] = (struct pollfd){.fd = sfd, .events = POLLIN};
+        }
+        int stream_listen_idx = -1;
+        if (stream_hub.listen_fd >= 0) {
+            stream_listen_idx = nfds;
+            pfds[nfds++] = (struct pollfd){.fd = stream_hub.listen_fd, .events = POLLIN};
+        }
+        int stream_cli_map[PS_IPC_STREAM_MAX_CLIENTS];
+        int stream_cli_start = nfds;
+        int stream_cli_cnt = 0;
+        for (int c = 0; c < PS_IPC_STREAM_MAX_CLIENTS; c++) {
+            if (stream_hub.clients[c].fd >= 0) {
+                stream_cli_map[stream_cli_cnt++] = c;
+                pfds[nfds++] = (struct pollfd){.fd = stream_hub.clients[c].fd, .events = POLLIN};
+            }
+        }
+        int udev_idx = -1;
+        if (im.udev_fd >= 0) {
+            udev_idx = nfds;
+            pfds[nfds++] = (struct pollfd){.fd = im.udev_fd, .events = POLLIN};
         }
         int inotify_idx = -1;
         if (im.inotify_fd >= 0) {
@@ -612,12 +875,26 @@ int main(int argc, char **argv) {
         }
         rctx.mod_mask = im.mod_mask;
         rctx.last_typing_ms = im.last_typing_ms;
+        if (!monitor_only) {
+            ps_ctx_get_snapshot(&st.focus);
+            rctx.active_app = st.focus.app;
+            rctx.active_title = st.focus.title;
+        }
+
+        if (stream_listen_idx >= 0 && (pfds[stream_listen_idx].revents & POLLIN)) {
+            ps_ipc_stream_accept(&stream_hub);
+        }
+        for (int sc = 0; sc < stream_cli_cnt; sc++) {
+            if (pfds[stream_cli_start + sc].revents & (POLLIN | POLLHUP | POLLERR)) {
+                ps_ipc_stream_read_client(&stream_hub, stream_cli_map[sc], stream_line_cb, &sh_ctx);
+            }
+        }
 
         if (ipc_idx >= 0 && (pfds[ipc_idx].revents & POLLIN)) {
             PsIpcCommand cmd;
             while (ps_ipc_server_recv(sfd, &cmd) == 0) {
                 if (cmd.type == PS_IPC_START) {
-                    if (slider_begin(&st, cmd.target, NULL, NULL, t_now) == 0) {
+                    if (slider_begin(&st, cmd.target, cmd.arg, NULL, t_now) == 0) {
                         ge.ipc_override_active = 1;
                         st.ipc_dir_sign = (cmd.dir_override != 0) ? cmd.dir_override : 1;
                         if (cmd.target == PS_TARGET_VOL && cfg.invert_vol) st.ipc_dir_sign *= -1;
@@ -638,13 +915,13 @@ int main(int argc, char **argv) {
                                         (t_now - im.devs[i].anchor_ms) < 250) {
                                         double ax = im.devs[i].anchor_x;
                                         double ay = im.devs[i].anchor_y;
-                                        int is_vol = (cmd.target == PS_TARGET_VOL);
-                                        double d_mm = is_vol ? -(cy - ay) : (cx - ax);
+                                        int is_vert = target_is_vertical(cmd.target);
+                                        double d_mm = is_vert ? -(cy - ay) : (cx - ax);
                                         d_mm *= (double)st.ipc_dir_sign;
                                         long long cur_ms = (im.devs[i].last_frame_ms > im.devs[i].anchor_ms)
                                                            ? im.devs[i].last_frame_ms : t_now;
                                         double dt_init = (double)(cur_ms - im.devs[i].anchor_ms) / 1000.0;
-                                        double nd_init = ps_curve_normalize_mm(&cfg.curve, d_mm, is_vol ? h_mm : w_mm);
+                                        double nd_init = ps_curve_normalize_mm(&cfg.curve, d_mm, is_vert ? h_mm : w_mm);
                                         if (fabs(nd_init) > cfg.min_step_norm) {
                                             slider_apply_delta(&st, nd_init, dt_init, cur_ms, 0);
                                         }
@@ -672,6 +949,10 @@ int main(int argc, char **argv) {
                 } else if (cmd.type == PS_IPC_PROFILE) {
                     snprintf(cfg.active_profile, sizeof(cfg.active_profile), "%s", cmd.arg);
                     ps_ipc_server_reply(sfd, &cmd, "ok\n");
+                } else if (cmd.type == PS_IPC_TARGETS) {
+                    char tbuf[2048];
+                    build_targets_json(&sh_ctx, tbuf, sizeof(tbuf));
+                    ps_ipc_server_reply(sfd, &cmd, tbuf);
                 } else if (cmd.type == PS_IPC_STATUS) {
                     char status[768];
                     snprintf(status, sizeof(status),
@@ -692,6 +973,9 @@ int main(int argc, char **argv) {
             }
         }
 
+        if (udev_idx >= 0 && (pfds[udev_idx].revents & POLLIN)) {
+            ps_input_handle_udev(&im, &cfg);
+        }
         if (inotify_idx >= 0 && (pfds[inotify_idx].revents & POLLIN)) {
             ps_input_handle_inotify(&im, &cfg);
         }
@@ -710,6 +994,10 @@ int main(int argc, char **argv) {
 
             PsInputFrame frames[64];
             int nf = ps_input_read_touchpad(&im, i, frames, 64);
+            int any_dry = 0;
+            int has_telem = ps_ipc_stream_has_telemetry_subscribers(&stream_hub, &any_dry);
+            st.dry_run = any_dry;
+
             for (int f = 0; f < nf; f++) {
                 const PsInputFrame *fr = &frames[f];
                 if (ge.ipc_override_active) {
@@ -727,31 +1015,42 @@ int main(int argc, char **argv) {
                         st.ipc_pad_h_mm = fr->pad_h_mm;
                         double fx = 0.0, fy = 0.0, dt = 0.008;
                         ps_filter_step(&st.ipc_filter, fr->cx_mm, fr->cy_mm, fr->timestamp_ms, &fx, &fy, &dt);
-                        int is_vol = (st.target_kind == PS_TARGET_VOL);
-                        double d_mm = is_vol ? -(fy - st.ipc_prev_y) : (fx - st.ipc_prev_x);
+                        int is_vert = target_is_vertical(st.target_kind);
+                        double d_mm = is_vert ? -(fy - st.ipc_prev_y) : (fx - st.ipc_prev_x);
                         st.ipc_prev_x = fx;
                         st.ipc_prev_y = fy;
                         st.ipc_last_ms = fr->timestamp_ms;
                         d_mm *= (double)st.ipc_dir_sign;
-                        double axis_mm = is_vol ? st.ipc_pad_h_mm : st.ipc_pad_w_mm;
+                        double axis_mm = is_vert ? st.ipc_pad_h_mm : st.ipc_pad_w_mm;
                         double nd = ps_curve_normalize_mm(&cfg.curve, d_mm, axis_mm);
                         if (fabs(nd) > cfg.min_step_norm) slider_apply_delta(&st, nd, dt, fr->timestamp_ms, 0);
                     }
-                    continue;
+                } else if (eff_mode != PS_MODE_IPC_ONLY) {
+                    PsGestureOutput gout[8];
+                    int ng = ps_gesture_feed_frame(&ge, &cfg, &im.devs[i], fr, &rctx, gout, 8);
+                    for (int g = 0; g < ng; g++) {
+                        if (monitor_only) {
+                            printf("[monitor] kind=%d rule=%s\n",
+                                   (int)gout[g].kind,
+                                   gout[g].rule ? gout[g].rule->id : "none");
+                        } else {
+                            execute_gesture_output(&st, &gout[g], fr->timestamp_ms);
+                        }
+                    }
                 }
 
-                if (eff_mode == PS_MODE_IPC_ONLY) continue;
-
-                PsGestureOutput gout[8];
-                int ng = ps_gesture_feed_frame(&ge, &cfg, &im.devs[i], fr, &rctx, gout, 8);
-                for (int g = 0; g < ng; g++) {
-                    if (monitor_only) {
-                        printf("[monitor] kind=%d rule=%s\n",
-                               (int)gout[g].kind,
-                               gout[g].rule ? gout[g].rule->id : "none");
-                    } else {
-                        execute_gesture_output(&st, &gout[g], fr->timestamp_ms);
-                    }
+                if (has_telem && fr->kind == PS_INPUT_EV_FRAME) {
+                    char tmsg[320];
+                    int tn = snprintf(tmsg, sizeof(tmsg),
+                                      "{\"op\":\"frame\",\"dev\":%d,\"fingers\":%d,\"slots\":%d,"
+                                      "\"cx\":%.2f,\"cy\":%.2f,\"w\":%.1f,\"h\":%.1f,"
+                                      "\"vel\":%.3f,\"pct\":%d,\"target\":\"%s\",\"active\":%d}\n",
+                                      fr->dev_index, fr->finger_count, fr->active_slots,
+                                      fr->cx_mm, fr->cy_mm, fr->pad_w_mm, fr->pad_h_mm,
+                                      st.last_vel, st.last_sent_int,
+                                      st.active ? target_kind_name(st.target_kind) : "none",
+                                      st.active);
+                    if (tn > 0) ps_ipc_stream_broadcast_telemetry(&stream_hub, tmsg, (size_t)tn, NULL);
                 }
             }
             if (im.count < tp_cnt) {
@@ -781,11 +1080,15 @@ int main(int argc, char **argv) {
 
     PS_INFO("Shutting down precislided");
     if (!monitor_only) {
+        ps_ctx_destroy();
         ps_actions_destroy(&actions);
         if (st.worker) ps_worker_destroy(st.worker);
         if (st.audio) st.audio->destroy(st.audio);
         if (st.bright) st.bright->destroy(st.bright);
+        if (st.bright_ext) st.bright_ext->destroy(st.bright_ext);
+        if (st.bright_kbd) st.bright_kbd->destroy(st.bright_kbd);
         if (st.osd) st.osd->destroy(st.osd);
+        ps_ipc_stream_close(&stream_hub);
     }
     ps_input_destroy(&im);
     ps_ipc_server_close(sfd, monitor_only ? NULL : cfg.socket_path);

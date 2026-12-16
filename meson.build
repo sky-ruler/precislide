@@ -1,5 +1,5 @@
 project('precislide', 'c',
-  version: '0.3.2',
+  version: '0.4.0',
   license: 'MIT',
   default_options: [
     'c_std=c11',
@@ -15,13 +15,21 @@ m_dep = cc.find_library('m', required: true)
 threads_dep = dependency('threads', required: true)
 
 dbus_dep = dependency('dbus-1', required: get_option('dbus'))
+pw_dep = dependency('libpipewire-0.3', required: get_option('pipewire'))
 pulse_dep = dependency('libpulse', required: get_option('pulse'))
 alsa_dep = dependency('alsa', required: get_option('alsa'))
+udev_dep = dependency('libudev', required: get_option('udev'))
+evdev_dep = dependency('libevdev', required: get_option('evdev'))
+ddc_dep = dependency('ddcutil', required: get_option('ddcutil'))
 
 deps = [m_dep, threads_dep]
 if dbus_dep.found()
   add_project_arguments('-DPRECISLIDE_HAVE_DBUS=1', language: 'c')
   deps += dbus_dep
+endif
+if pw_dep.found()
+  add_project_arguments('-DPRECISLIDE_HAVE_PIPEWIRE=1', language: 'c')
+  deps += pw_dep
 endif
 if pulse_dep.found()
   add_project_arguments('-DPRECISLIDE_HAVE_PULSE=1', language: 'c')
@@ -30,6 +38,18 @@ endif
 if alsa_dep.found()
   add_project_arguments('-DPRECISLIDE_HAVE_ALSA=1', language: 'c')
   deps += alsa_dep
+endif
+if udev_dep.found()
+  add_project_arguments('-DPRECISLIDE_HAVE_UDEV=1', language: 'c')
+  deps += udev_dep
+endif
+if evdev_dep.found()
+  add_project_arguments('-DPRECISLIDE_HAVE_EVDEV=1', language: 'c')
+  deps += evdev_dep
+endif
+if ddc_dep.found()
+  add_project_arguments('-DPRECISLIDE_HAVE_DDCUTIL=1', language: 'c')
+  deps += ddc_dep
 endif
 
 inc = include_directories('include')
@@ -49,6 +69,7 @@ core_srcs = files(
   'src/ipc/ipc.c',
   'src/backends/dbus_common.c',
   'src/backends/ctx/ctx.c',
+  'src/backends/audio/audio_pipewire.c',
   'src/backends/audio/audio_pulse.c',
   'src/backends/audio/audio_alsa.c',
   'src/backends/audio/audio_registry.c',
@@ -56,6 +77,8 @@ core_srcs = files(
   'src/backends/bright/bright_kde.c',
   'src/backends/bright/bright_gnome.c',
   'src/backends/bright/bright_logind.c',
+  'src/backends/bright/bright_ddc.c',
+  'src/backends/bright/bright_kbd.c',
   'src/backends/bright/bright_sysfs.c',
   'src/backends/bright/bright_registry.c',
   'src/backends/osd/osd_kde.c',
@@ -87,7 +110,9 @@ if get_option('tests')
   test_curve = executable('test_curve', files('tests/test_curve.c', 'src/core/curve.c', 'src/core/filter.c', 'src/core/log.c'), include_directories: inc, dependencies: [m_dep])
   test_config = executable('test_config', files('tests/test_config.c', 'src/config/config.c', 'src/core/curve.c', 'src/core/log.c', 'src/actions/uinput_device.c'), include_directories: inc, dependencies: [m_dep])
   test_input = executable('test_input', files('tests/test_input.c', 'src/input/evdev_input.c', 'src/gesture/matcher.c', 'src/gesture/classifier.c', 'src/config/config.c', 'src/core/curve.c', 'src/core/filter.c', 'src/core/log.c', 'src/actions/uinput_device.c', 'src/ipc/ipc.c'), include_directories: inc, dependencies: [m_dep])
+  test_ipc_v2 = executable('test_ipc_v2', files('tests/test_ipc_v2.c', 'src/ipc/ipc.c', 'src/backends/audio/audio_registry.c', 'src/core/log.c'), include_directories: inc, dependencies: [m_dep])
   test('curve_and_filter', test_curve)
   test('config_and_validator', test_config)
   test('input_and_gesture_replay', test_input)
+  test('ipc_v2_and_stream_matching', test_ipc_v2)
 endif

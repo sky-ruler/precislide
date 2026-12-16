@@ -13,6 +13,12 @@
 #include <sys/ioctl.h>
 #include <time.h>
 #include <unistd.h>
+#ifdef PRECISLIDE_HAVE_UDEV
+#include <libudev.h>
+#endif
+#ifdef PRECISLIDE_HAVE_EVDEV
+#include <libevdev/libevdev.h>
+#endif
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -121,6 +127,16 @@ static int probe_touchpad(int fd, const char *path, const char *filter, PsTouchp
     out->res_y = sanitize_resolution(abs_y.resolution);
 
     out->is_type_a = (!TEST_BIT(absbit, ABS_MT_SLOT) || !TEST_BIT(absbit, ABS_MT_TRACKING_ID)) ? 1 : 0;
+    struct input_id dev_id = {0};
+    if (PS_IOCTL(fd, EVIOCGID, &dev_id) == 0 && dev_id.bustype == BUS_BLUETOOTH) {
+        out->is_bluetooth = 1;
+    }
+#ifdef PRECISLIDE_HAVE_EVDEV
+    struct libevdev *ldev = NULL;
+    if (libevdev_new_from_fd(fd, &ldev) == 0) {
+        out->evdev_ctx = ldev;
+    }
+#endif
 #ifdef INPUT_PROP_SEMI_MT
     out->is_semi_mt = TEST_BIT(propbit, INPUT_PROP_SEMI_MT) ? 1 : 0;
 #endif
@@ -237,6 +253,8 @@ int ps_input_rescan(PsInputManager *im, const PrecislideConfig *cfg) {
 int ps_input_init(PsInputManager *im, const PrecislideConfig *cfg) {
     if (!im) return -1;
     memset(im, 0, sizeof(*im));
+    im->inotify_fd = -1;
+    im->udev_fd = -1;
     for (int i = 0; i < PRECISLIDE_MAX_TOUCHPADS; i++) {
         im->devs[i].fd = -1;
         im->kbds[i].fd = -1;
@@ -244,9 +262,31 @@ int ps_input_init(PsInputManager *im, const PrecislideConfig *cfg) {
     const char *filter = (cfg && cfg->device[0]) ? cfg->device : "auto";
     snprintf(im->filter, sizeof(im->filter), "%s", filter);
 
-    im->inotify_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
-    if (im->inotify_fd >= 0) {
-        inotify_add_watch(im->inotify_fd, "/dev/input", IN_CREATE | IN_ATTRIB);
+#ifdef PRECISLIDE_HAVE_UDEV
+    struct udev *u = udev_new();
+    if (u) {
+        struct udev_monitor *mon = udev_monitor_new_from_netlink(u, "udev");
+        if (mon &&
+            udev_monitor_filter_add_match_subsystem_devtype(mon, "input", NULL) >= 0 &&
+            udev_monitor_enable_receiving(mon) >= 0) {
+            int ufd = udev_monitor_get_fd(mon);
+            int fl = fcntl(ufd, F_GETFL, 0);
+            if (fl >= 0) (void)fcntl(ufd, F_SETFL, fl | O_NONBLOCK);
+            (void)fcntl(ufd, F_SETFD, FD_CLOEXEC);
+            im->udev_ctx = u;
+            im->udev_mon = mon;
+            im->udev_fd = ufd;
+        } else {
+            if (mon) udev_monitor_unref(mon);
+            udev_unref(u);
+        }
+    }
+#endif
+    if (im->udev_fd < 0) {
+        im->inotify_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+        if (im->inotify_fd >= 0) {
+            inotify_add_watch(im->inotify_fd, "/dev/input", IN_CREATE | IN_ATTRIB);
+        }
     }
 
     ps_input_rescan(im, cfg);
@@ -256,6 +296,12 @@ int ps_input_init(PsInputManager *im, const PrecislideConfig *cfg) {
 void ps_input_destroy(PsInputManager *im) {
     if (!im) return;
     for (int i = 0; i < im->count; i++) {
+#ifdef PRECISLIDE_HAVE_EVDEV
+        if (im->devs[i].evdev_ctx) {
+            libevdev_free((struct libevdev *)im->devs[i].evdev_ctx);
+            im->devs[i].evdev_ctx = NULL;
+        }
+#endif
         if (im->devs[i].fd >= 0) close(im->devs[i].fd);
         im->devs[i].fd = -1;
     }
@@ -263,6 +309,17 @@ void ps_input_destroy(PsInputManager *im) {
         if (im->kbds[i].fd >= 0) close(im->kbds[i].fd);
         im->kbds[i].fd = -1;
     }
+#ifdef PRECISLIDE_HAVE_UDEV
+    if (im->udev_mon) {
+        udev_monitor_unref((struct udev_monitor *)im->udev_mon);
+        im->udev_mon = NULL;
+    }
+    if (im->udev_ctx) {
+        udev_unref((struct udev *)im->udev_ctx);
+        im->udev_ctx = NULL;
+    }
+    im->udev_fd = -1;
+#endif
     if (im->inotify_fd >= 0) {
         close(im->inotify_fd);
         im->inotify_fd = -1;
@@ -277,6 +334,25 @@ int ps_input_handle_inotify(PsInputManager *im, const PrecislideConfig *cfg) {
     int saw = 0;
     while (read(im->inotify_fd, buf, sizeof(buf)) > 0) saw = 1;
     if (saw) ps_input_rescan(im, cfg);
+    return saw;
+}
+
+int ps_input_handle_udev(PsInputManager *im, const PrecislideConfig *cfg) {
+    if (!im || im->udev_fd < 0) return 0;
+    int saw = 0;
+#ifdef PRECISLIDE_HAVE_UDEV
+    struct udev_monitor *mon = (struct udev_monitor *)im->udev_mon;
+    if (mon) {
+        struct udev_device *dev = NULL;
+        while ((dev = udev_monitor_receive_device(mon)) != NULL) {
+            saw = 1;
+            udev_device_unref(dev);
+        }
+    }
+    if (saw) ps_input_rescan(im, cfg);
+#else
+    (void)cfg;
+#endif
     return saw;
 }
 
@@ -538,6 +614,12 @@ int ps_input_read_touchpad(PsInputManager *im, int dev_index, PsInputFrame *out,
             if (errno == EAGAIN || errno == EWOULDBLOCK) break;
             if (errno == ENODEV) {
                 PS_WARN("Touchpad disconnected: %s (%s)", tp->path, tp->name);
+#ifdef PRECISLIDE_HAVE_EVDEV
+                if (tp->evdev_ctx) {
+                    libevdev_free((struct libevdev *)tp->evdev_ctx);
+                    tp->evdev_ctx = NULL;
+                }
+#endif
                 close(tp->fd);
                 tp->fd = -1;
                 for (int i = dev_index; i < im->count - 1; i++) im->devs[i] = im->devs[i + 1];

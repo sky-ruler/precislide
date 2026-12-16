@@ -131,8 +131,10 @@ static PsTargetKind parse_target(const char *s) {
     if (strcasecmp(s, "vol") == 0) return PS_TARGET_VOL;
     if (strcasecmp(s, "bright") == 0) return PS_TARGET_BRIGHT;
     if (strcasecmp(s, "mic") == 0) return PS_TARGET_MIC;
+    if (strcasecmp(s, "app_vol") == 0 || strncasecmp(s, "app_vol:", 8) == 0) return PS_TARGET_APP_VOL;
     if (strcasecmp(s, "bright_ext") == 0) return PS_TARGET_BRIGHT_EXT;
     if (strcasecmp(s, "kbd_bright") == 0) return PS_TARGET_KBD_BRIGHT;
+    if (strcasecmp(s, "media_scrub") == 0 || strcasecmp(s, "scrub") == 0) return PS_TARGET_MEDIA_SCRUB;
     if (strcasecmp(s, "wheel_hi_res") == 0 || strcasecmp(s, "scroll_v") == 0) return PS_TARGET_SCROLL_V;
     if (strcasecmp(s, "hwheel_hi_res") == 0 || strcasecmp(s, "scroll_h") == 0) return PS_TARGET_SCROLL_H;
     if (strcasecmp(s, "zoom") == 0) return PS_TARGET_ZOOM;
@@ -486,6 +488,10 @@ static int parse_toml_file(PrecislideConfig *cfg, const char *path, int depth) {
                 copy_str(r->target_str, sizeof(r->target_str), v);
                 if (strncmp(v, "pipe:", 5) == 0 || strncmp(v, "unix:", 5) == 0) {
                     copy_str(r->target_str, sizeof(r->target_str), v + 5);
+                } else if (strncasecmp(v, "app_vol:", 8) == 0) {
+                    copy_str(r->target_str, sizeof(r->target_str), v + 8);
+                } else if (strcasecmp(v, "app_vol") == 0) {
+                    copy_str(r->target_str, sizeof(r->target_str), "focused");
                 }
             }
             else if (strcmp(key, "command") == 0) copy_str(r->target_str, sizeof(r->target_str), v);

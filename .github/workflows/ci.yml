@@ -18,11 +18,13 @@ jobs:
       - name: Install dev dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libdbus-1-dev libpulse-dev libasound2-dev pkg-config
+          sudo apt-get install -y libdbus-1-dev libpipewire-0.3-dev libpulse-dev libasound2-dev libudev-dev libevdev-dev libddcutil-dev pkg-config
       - name: Build strict C11 (full backends)
         run: make CC=${{ matrix.cc }} CFLAGS="-O2 -Wall -Wextra -Wpedantic -Werror -std=c11 -D_POSIX_C_SOURCE=200809L"
-      - name: Run unit tests
-        run: make CC=${{ matrix.cc }} CFLAGS="-O2 -Wall -Wextra -Wpedantic -Werror -std=c11 -D_POSIX_C_SOURCE=200809L" test
+      - name: Run unit tests & hot-loop latency benchmark
+        run: |
+          make CC=${{ matrix.cc }} CFLAGS="-O2 -Wall -Wextra -Wpedantic -Werror -std=c11 -D_POSIX_C_SOURCE=200809L" test
+          ./build/precislided --bench 200000
 
   sanitizers-asan-ubsan:
     runs-on: ubuntu-latest
@@ -31,7 +33,7 @@ jobs:
       - name: Install dev dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libdbus-1-dev libpulse-dev libasound2-dev pkg-config
+          sudo apt-get install -y libdbus-1-dev libpipewire-0.3-dev libpulse-dev libasound2-dev libudev-dev libevdev-dev libddcutil-dev pkg-config
       - name: Build & test with AddressSanitizer + UndefinedBehaviorSanitizer
         run: |
           make CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -Wall -Wextra -Wpedantic -Werror -std=c11 -D_POSIX_C_SOURCE=200809L" LDFLAGS="-fsanitize=address,undefined"
@@ -41,10 +43,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build portable baseline (sysfs/evdev only, no D-Bus/Pulse/ALSA)
+      - name: Build portable baseline (sysfs/evdev only, zero external deps)
         run: |
-          make WITH_DBUS=0 WITH_PULSE=0 WITH_ALSA=0 CFLAGS="-O2 -Wall -Wextra -Wpedantic -Werror -std=c11 -D_POSIX_C_SOURCE=200809L"
-          make WITH_DBUS=0 WITH_PULSE=0 WITH_ALSA=0 CFLAGS="-O2 -Wall -Wextra -Wpedantic -Werror -std=c11 -D_POSIX_C_SOURCE=200809L" test
+          make WITH_DBUS=0 WITH_PIPEWIRE=0 WITH_PULSE=0 WITH_ALSA=0 WITH_UDEV=0 WITH_EVDEV=0 WITH_DDCUTIL=0 CFLAGS="-O2 -Wall -Wextra -Wpedantic -Werror -std=c11 -D_POSIX_C_SOURCE=200809L"
+          make WITH_DBUS=0 WITH_PIPEWIRE=0 WITH_PULSE=0 WITH_ALSA=0 WITH_UDEV=0 WITH_EVDEV=0 WITH_DDCUTIL=0 CFLAGS="-O2 -Wall -Wextra -Wpedantic -Werror -std=c11 -D_POSIX_C_SOURCE=200809L" test
 
   distro-containers:
     runs-on: ubuntu-latest
@@ -54,13 +56,13 @@ jobs:
         include:
           - distro: arch
             image: archlinux:latest
-            install: pacman -Syu --noconfirm gcc make pkgconf dbus libpulse alsa-lib
+            install: pacman -Syu --noconfirm gcc make pkgconf dbus pipewire libpulse alsa-lib systemd-libs libevdev ddcutil
           - distro: fedora
             image: fedora:latest
-            install: dnf install -y gcc make pkgconf-pkg-config dbus-devel pulseaudio-libs-devel alsa-lib-devel
+            install: dnf install -y gcc make pkgconf-pkg-config dbus-devel pipewire-devel pulseaudio-libs-devel alsa-lib-devel systemd-devel libevdev-devel libddcutil-devel
           - distro: alpine-musl
             image: alpine:latest
-            install: apk add --no-cache gcc musl-dev make pkgconf linux-headers dbus-dev pulseaudio-dev alsa-lib-dev
+            install: apk add --no-cache gcc musl-dev make pkgconf linux-headers dbus-dev pipewire-dev pulseaudio-dev alsa-lib-dev eudev-dev libevdev-dev
     container:
       image: ${{ matrix.image }}
     steps:

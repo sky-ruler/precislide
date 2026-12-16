@@ -1,9 +1,46 @@
 #include "precislide/backends.h"
 #include "precislide/log.h"
 
+#include <ctype.h>
 #include <string.h>
 #include <strings.h>
 
+static int contains_ci(const char *hay, const char *needle) {
+    if (!hay || !needle || !*needle) return 0;
+    size_t hlen = strlen(hay);
+    size_t nlen = strlen(needle);
+    if (nlen > hlen) return 0;
+    for (size_t i = 0; i <= hlen - nlen; i++) {
+        size_t j = 0;
+        while (j < nlen && tolower((unsigned char)hay[i + j]) == tolower((unsigned char)needle[j])) {
+            j++;
+        }
+        if (j == nlen) return 1;
+    }
+    return 0;
+}
+
+int ps_audio_match_entry(const PsAudioEntry *e, const char *filter, int focus_pid, const char *focus_app) {
+    if (!e || !e->is_stream) return 0;
+    if (!filter || !*filter || strcasecmp(filter, "focused") == 0) {
+        if (focus_pid > 0 && e->pid == focus_pid) return 1;
+        if (focus_app && *focus_app) {
+            if (contains_ci(e->app_name, focus_app) ||
+                contains_ci(e->binary, focus_app) ||
+                contains_ci(e->media, focus_app)) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    return contains_ci(e->app_name, filter) ||
+           contains_ci(e->binary, filter) ||
+           contains_ci(e->media, filter);
+}
+
+#ifdef PRECISLIDE_HAVE_PIPEWIRE
+extern PsAudioBackend ps_audio_pipewire;
+#endif
 #ifdef PRECISLIDE_HAVE_PULSE
 extern PsAudioBackend ps_audio_pulse;
 #endif
@@ -43,6 +80,9 @@ static PsAudioBackend ps_audio_null = {
 
 PsAudioBackend *ps_audio_select(const PrecislideConfig *cfg) {
     PsAudioBackend *candidates[] = {
+#ifdef PRECISLIDE_HAVE_PIPEWIRE
+        &ps_audio_pipewire,
+#endif
 #ifdef PRECISLIDE_HAVE_PULSE
         &ps_audio_pulse,
 #endif

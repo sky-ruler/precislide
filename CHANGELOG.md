@@ -7,10 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Planned (`v0.4.0`)
-- Native `libpipewire-0.3` backend (alongside existing PipeWire-Pulse / PulseAudio + ALSA)
-- Asynchronous `ctx.c` compositor focus subscriber for live `when.app` / `when.title` updates on Hyprland, Sway, KDE, and X11
-- External monitor DDC/CI (`libddcutil` over `eventfd` worker), keyboard backlight (`UPower`), `SwayOSD`/`Wob`, and `120 Hz` momentum coasting (`timerfd`)
+### Planned (`v0.5.0+`)
+- **`precislide-studio` (`Rust + Slint`)**: Standalone GPU custom dark-studio console connecting via `$XDG_RUNTIME_DIR/precislide-ctl.sock` for 140Hz touchpad stage preview, interactive velocity spline editing, visual gesture/target patchbay, and 15s auto-revert safety confirm
+- **`precislide-osd`**: Optional compositor-agnostic `wlr-layer-shell` translucent HUD for minimal WMs
+- Multi-distro `.deb`, `.rpm`, `APKBUILD`, `flake.nix`, and `libFuzzer` / trace replay pipeline
+
+## [0.4.0] - 2026-12-17
+
+### Added
+- **Native `libpipewire-0.3` Graph Engine (`src/backends/audio/audio_pipewire.c`) + Extended `libpulse` (`audio_pulse.c`)**:
+  - Live-cached `pw_thread_loop` registry & metadata tracker (`0 us` swipe-start fetch) supporting **Master Sink (`vol`)**, **Microphone Input (`mic`)**, and **Per-App Stream Mixing (`app_vol:focused` / `app_vol:<name>`)**
+- **Studio IPC v2 Stream Hub & Telemetry (`src/ipc/ipc.c`)**:
+  - Added non-blocking multi-client `AF_UNIX SOCK_STREAM` server (`precislide-ctl.sock`) alongside fast-path `SOCK_DGRAM`, supporting `hello`, `probe_targets` / `precislide-ctl targets`, `subscribe` (`dry_run` + live 140Hz frame telemetry), and `reload`
+- **Universal External Monitors, Keyboard Backlight & Media Timeline Scrubbing**:
+  - Added `libddcutil` external monitor brightness (`bright_ext`, isolated on `eventfd` coalesce-latest worker so `40–120 ms` I2C writes never block input) and `UPower` / `sysfs` LED `kbd_bright`
+  - Added `MPRIS2` playing-priority player selection + continuous velocity-scaled `Seek` scrubbing (`media_scrub`)
+- **Hardware Hotplug & Event-Driven Focus Context**:
+  - Added `libudev` netlink hotplug monitor (preserving zero-dep `inotify` fallback), `BUS_BLUETOOTH` hardware flag, updated `90-precislide.rules` (`i2c-dev` + `kbd_backlight` `uaccess`/group policy), and non-blocking Focus Context Watchers (`Hyprland`, `Sway`/`i3`, `X11` via `dlopen`)
 
 ## [0.3.2] - 2026-12-17
 

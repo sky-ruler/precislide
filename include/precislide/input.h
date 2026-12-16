@@ -20,7 +20,9 @@ typedef struct {
     int is_semi_mt;
     int is_buttonpad;
     int is_type_a;
+    int is_bluetooth;
     int has_mono_ev_time;
+    void *evdev_ctx;
     int min_x;
     int max_x;
     int raw_res_x;
@@ -69,6 +71,9 @@ typedef struct {
     PsKeyboardDevice kbds[PRECISLIDE_MAX_TOUCHPADS];
     int kbd_count;
     int inotify_fd;
+    int udev_fd;
+    void *udev_ctx;
+    void *udev_mon;
     char filter[128];
     long long last_typing_ms;
     uint32_t mod_mask; /* bit 0: CTRL, bit 1: SHIFT, bit 2: ALT, bit 3: SUPER */
@@ -99,6 +104,7 @@ int ps_input_init(PsInputManager *im, const PrecislideConfig *cfg);
 void ps_input_destroy(PsInputManager *im);
 int ps_input_rescan(PsInputManager *im, const PrecislideConfig *cfg);
 int ps_input_handle_inotify(PsInputManager *im, const PrecislideConfig *cfg);
+int ps_input_handle_udev(PsInputManager *im, const PrecislideConfig *cfg);
 int ps_input_list_devices(const char *filter);
 
 void ps_input_apply_device_config(PsTouchpadDevice *tp, const PrecislideConfig *cfg);

@@ -1,4 +1,8 @@
 option('dbus', type: 'feature', value: 'auto', description: 'Enable D-Bus backends (KDE, GNOME, logind, MPRIS2, Notifications)')
+option('pipewire', type: 'feature', value: 'auto', description: 'Enable native PipeWire audio + per-app stream mixing')
 option('pulse', type: 'feature', value: 'auto', description: 'Enable PulseAudio / PipeWire-Pulse audio backend')
 option('alsa', type: 'feature', value: 'auto', description: 'Enable ALSA mixer fallback backend')
+option('udev', type: 'feature', value: 'auto', description: 'Enable libudev netlink touchpad hotplug')
+option('evdev', type: 'feature', value: 'auto', description: 'Enable libevdev hardware capability helpers')
+option('ddcutil', type: 'feature', value: 'auto', description: 'Enable libddcutil external monitor brightness backend')
 option('tests', type: 'boolean', value: true, description: 'Build unit and trace-replay tests')

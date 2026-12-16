@@ -2,6 +2,21 @@
 #define PRECISLIDE_BACKENDS_H
 
 #include "precislide/config.h"
+#include <stdint.h>
+
+#define PS_AUDIO_MAX_ENTRIES 32
+
+typedef struct {
+    uint32_t id;
+    int pid;
+    double pct;
+    int muted;
+    int is_mic;
+    int is_stream;
+    char app_name[64];
+    char binary[64];
+    char media[64];
+} PsAudioEntry;
 
 typedef struct PsAudioBackend {
     const char *name;
@@ -9,9 +24,22 @@ typedef struct PsAudioBackend {
     int (*init)(struct PsAudioBackend *self, const PrecislideConfig *cfg);
     int (*fetch)(struct PsAudioBackend *self, double *pct_out);
     int (*apply)(struct PsAudioBackend *self, double raw_pct, int delta_sign);
+    /* Extended v0.4 targets (NULL on minimal backends): */
+    int (*fetch_mic)(struct PsAudioBackend *self, double *pct_out);
+    int (*apply_mic)(struct PsAudioBackend *self, double raw_pct, int delta_sign);
+    int (*fetch_app)(struct PsAudioBackend *self, const char *filter, int focus_pid, const char *focus_app, double *pct_out);
+    int (*apply_app)(struct PsAudioBackend *self, const char *filter, int focus_pid, const char *focus_app, double raw_pct, int delta_sign);
+    int (*list_entries)(struct PsAudioBackend *self, PsAudioEntry *out, int cap);
     void (*destroy)(struct PsAudioBackend *self);
     void *ctx;
 } PsAudioBackend;
+
+typedef struct {
+    char id[64];
+    char label[64];
+    double pct;
+    int is_external;
+} PsMonitorEntry;
 
 typedef struct PsBrightBackend {
     const char *name;
@@ -20,6 +48,7 @@ typedef struct PsBrightBackend {
     int (*init)(struct PsBrightBackend *self, const PrecislideConfig *cfg);
     int (*fetch)(struct PsBrightBackend *self, double *pct_out);
     int (*apply)(struct PsBrightBackend *self, double raw_pct);
+    int (*list_monitors)(struct PsBrightBackend *self, PsMonitorEntry *out, int cap);
     void (*destroy)(struct PsBrightBackend *self);
     void *ctx;
 } PsBrightBackend;
@@ -35,9 +64,22 @@ typedef struct PsOsdBackend {
 
 PsAudioBackend *ps_audio_select(const PrecislideConfig *cfg);
 PsBrightBackend *ps_bright_select(const PrecislideConfig *cfg);
+PsBrightBackend *ps_bright_select_ext(const PrecislideConfig *cfg);
+PsBrightBackend *ps_bright_select_kbd(const PrecislideConfig *cfg);
 PsOsdBackend *ps_osd_select(const PrecislideConfig *cfg);
+int ps_audio_match_entry(const PsAudioEntry *e, const char *filter, int focus_pid, const char *focus_app);
 
-/* Session/Context helpers (locked session detection + peer daemon conflict check). */
+/* Session/Context helpers (locked session detection + cached active window focus + peers). */
+typedef struct {
+    char app[96];
+    char title[192];
+    int pid;
+    int locked;
+} PsFocusSnapshot;
+
+void ps_ctx_init(void);
+void ps_ctx_destroy(void);
+void ps_ctx_get_snapshot(PsFocusSnapshot *out);
 int ps_ctx_is_session_locked(void);
 void ps_ctx_refresh_active_window(char *app_buf, size_t app_cap, char *title_buf, size_t title_cap);
 int ps_ctx_detect_competing_daemons(char *out_buf, size_t out_cap);

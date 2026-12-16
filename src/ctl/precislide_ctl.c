@@ -12,9 +12,11 @@
 static void print_usage(const char *argv0) {
     printf("Usage: %s [-s <socket>] <command> [args...]\n"
            "Commands:\n"
-           "  start vol|bright|mic [dir=-1|1]  Begin continuous slider tracking\n"
+           "  start <target> [dir=-1|1]        Begin slider (vol, bright, mic, app_vol[:name],\n"
+           "                                   bright_ext, kbd_bright, media_scrub)\n"
            "  stop                             Stop active slider tracking\n"
            "  status                           Query daemon status JSON\n"
+           "  targets                          Probe live targets (audio/monitors/players)\n"
            "  explain                          Show why the last gesture rule matched\n"
            "  profile <name>                   Switch active profile overlay\n"
            "  reload                           Reload configuration transactionally\n"
@@ -81,6 +83,7 @@ int main(int argc, char **argv) {
 
     const char *verb = argv[arg_start];
     int expect_reply = (strcmp(verb, "status") == 0 ||
+                        strcmp(verb, "targets") == 0 ||
                         strcmp(verb, "ping") == 0 ||
                         strcmp(verb, "reload") == 0 ||
                         strcmp(verb, "explain") == 0 ||

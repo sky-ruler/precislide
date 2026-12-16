@@ -9,9 +9,13 @@ DATADIR := $(PREFIX)/share/precislide
 SYSTEMD_USER_DIR ?= $(PREFIX)/lib/systemd/user
 UDEV_RULES_DIR ?= /etc/udev/rules.d
 
-WITH_DBUS  ?= $(shell $(PKG_CONFIG) --exists dbus-1 && echo 1 || echo 0)
-WITH_PULSE ?= $(shell $(PKG_CONFIG) --exists libpulse && echo 1 || echo 0)
-WITH_ALSA  ?= $(shell $(PKG_CONFIG) --exists alsa && echo 1 || echo 0)
+WITH_DBUS     ?= $(shell $(PKG_CONFIG) --exists dbus-1 && echo 1 || echo 0)
+WITH_PIPEWIRE ?= $(shell $(PKG_CONFIG) --exists libpipewire-0.3 && echo 1 || echo 0)
+WITH_PULSE    ?= $(shell $(PKG_CONFIG) --exists libpulse && echo 1 || echo 0)
+WITH_ALSA     ?= $(shell $(PKG_CONFIG) --exists alsa && echo 1 || echo 0)
+WITH_UDEV     ?= $(shell $(PKG_CONFIG) --exists libudev && echo 1 || echo 0)
+WITH_EVDEV    ?= $(shell $(PKG_CONFIG) --exists libevdev && echo 1 || echo 0)
+WITH_DDCUTIL  ?= $(shell $(PKG_CONFIG) --exists ddcutil && echo 1 || echo 0)
 
 BACKEND_CFLAGS :=
 BACKEND_LIBS := -lm -pthread
@@ -19,6 +23,11 @@ BACKEND_LIBS := -lm -pthread
 ifeq ($(WITH_DBUS),1)
   BACKEND_CFLAGS += -DPRECISLIDE_HAVE_DBUS=1 $(shell $(PKG_CONFIG) --cflags dbus-1)
   BACKEND_LIBS   += $(shell $(PKG_CONFIG) --libs dbus-1)
+endif
+
+ifeq ($(WITH_PIPEWIRE),1)
+  BACKEND_CFLAGS += -DPRECISLIDE_HAVE_PIPEWIRE=1 $(shell $(PKG_CONFIG) --cflags libpipewire-0.3)
+  BACKEND_LIBS   += $(shell $(PKG_CONFIG) --libs libpipewire-0.3)
 endif
 
 ifeq ($(WITH_PULSE),1)
@@ -29,6 +38,21 @@ endif
 ifeq ($(WITH_ALSA),1)
   BACKEND_CFLAGS += -DPRECISLIDE_HAVE_ALSA=1 $(shell $(PKG_CONFIG) --cflags alsa)
   BACKEND_LIBS   += $(shell $(PKG_CONFIG) --libs alsa)
+endif
+
+ifeq ($(WITH_UDEV),1)
+  BACKEND_CFLAGS += -DPRECISLIDE_HAVE_UDEV=1 $(shell $(PKG_CONFIG) --cflags libudev)
+  BACKEND_LIBS   += $(shell $(PKG_CONFIG) --libs libudev)
+endif
+
+ifeq ($(WITH_EVDEV),1)
+  BACKEND_CFLAGS += -DPRECISLIDE_HAVE_EVDEV=1 $(shell $(PKG_CONFIG) --cflags libevdev)
+  BACKEND_LIBS   += $(shell $(PKG_CONFIG) --libs libevdev)
+endif
+
+ifeq ($(WITH_DDCUTIL),1)
+  BACKEND_CFLAGS += -DPRECISLIDE_HAVE_DDCUTIL=1 $(shell $(PKG_CONFIG) --cflags ddcutil)
+  BACKEND_LIBS   += $(shell $(PKG_CONFIG) --libs ddcutil)
 endif
 
 BUILD_DIR := build
@@ -48,6 +72,7 @@ CORE_SRCS := \
 	src/ipc/ipc.c \
 	src/backends/dbus_common.c \
 	src/backends/ctx/ctx.c \
+	src/backends/audio/audio_pipewire.c \
 	src/backends/audio/audio_pulse.c \
 	src/backends/audio/audio_alsa.c \
 	src/backends/audio/audio_registry.c \
@@ -55,6 +80,8 @@ CORE_SRCS := \
 	src/backends/bright/bright_kde.c \
 	src/backends/bright/bright_gnome.c \
 	src/backends/bright/bright_logind.c \
+	src/backends/bright/bright_ddc.c \
+	src/backends/bright/bright_kbd.c \
 	src/backends/bright/bright_sysfs.c \
 	src/backends/bright/bright_registry.c \
 	src/backends/osd/osd_kde.c \
@@ -65,6 +92,7 @@ CORE_SRCS := \
 DAEMON_SRCS := $(CORE_SRCS) src/daemon/main.c
 DAEMON_OBJS := $(patsubst src/%.c,$(BUILD_DIR)/obj/%.o,$(DAEMON_SRCS))
 CTL_OBJ := $(BUILD_DIR)/obj/ctl/precislide_ctl.o
+DAEMON_DEPS := $(DAEMON_OBJS:.o=.d) $(CTL_OBJ:.o=.d)
 
 DAEMON_BIN := $(BUILD_DIR)/precislided
 CTL_BIN := $(BUILD_DIR)/precislide-ctl
@@ -72,7 +100,8 @@ CTL_BIN := $(BUILD_DIR)/precislide-ctl
 TEST_BINS := \
 	$(BUILD_DIR)/test_curve \
 	$(BUILD_DIR)/test_config \
-	$(BUILD_DIR)/test_input
+	$(BUILD_DIR)/test_input \
+	$(BUILD_DIR)/test_ipc_v2
 
 .PHONY: all test bench install install-udev uninstall clean
 
@@ -80,7 +109,9 @@ all: $(DAEMON_BIN) $(CTL_BIN)
 
 $(BUILD_DIR)/obj/%.o: src/%.c
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $(CPPFLAGS) $(BACKEND_CFLAGS) -c $< -o $@
+	$(CC) $(CFLAGS) $(CPPFLAGS) $(BACKEND_CFLAGS) -MMD -MP -c $< -o $@
+
+-include $(DAEMON_DEPS)
 
 $(DAEMON_BIN): $(DAEMON_OBJS)
 	$(CC) $(CFLAGS) $(LDFLAGS) $^ -o $@ $(BACKEND_LIBS)
@@ -100,10 +131,15 @@ $(BUILD_DIR)/test_input: tests/test_input.c src/input/evdev_input.c src/gesture/
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(LDFLAGS) $^ -o $@ -lm
 
+$(BUILD_DIR)/test_ipc_v2: tests/test_ipc_v2.c src/ipc/ipc.c src/backends/audio/audio_registry.c src/core/log.c
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(CFLAGS) $(CPPFLAGS) $(LDFLAGS) $^ -o $@ -lm
+
 test: $(TEST_BINS)
 	./$(BUILD_DIR)/test_curve
 	./$(BUILD_DIR)/test_config
 	./$(BUILD_DIR)/test_input
+	./$(BUILD_DIR)/test_ipc_v2
 
 bench: $(DAEMON_BIN)
 	./$(DAEMON_BIN) --bench 1000000

@@ -1,12 +1,12 @@
 # Maintainer: sky-ruler <skyruler3281@gmail.com>
 pkgname=precislide
-pkgver=0.3.2
+pkgver=0.4.0
 pkgrel=1
 pkgdesc="Windows Precision Touchpad & macOS-grade continuous velocity-accelerated sliders for Linux"
 arch=('x86_64' 'aarch64')
 url="https://github.com/sky-ruler/precislide"
 license=('MIT')
-depends=('glibc' 'dbus' 'libpulse' 'alsa-lib')
+depends=('glibc' 'dbus' 'pipewire' 'libpulse' 'alsa-lib' 'systemd-libs' 'libevdev' 'ddcutil')
 makedepends=('gcc' 'make' 'pkgconf')
 source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")
 sha256sums=('SKIP')

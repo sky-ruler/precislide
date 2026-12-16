@@ -22,6 +22,8 @@ int ps_actions_press_combo(PsActionDispatcher *ad, const uint16_t *keys, int cou
 int ps_actions_hold_keys(PsActionDispatcher *ad, const uint16_t *keys, int count);
 int ps_actions_rel_scroll(PsActionDispatcher *ad, int vertical, int hi_res_delta);
 int ps_actions_mpris(const char *method);
+int ps_actions_mpris_seek(long long offset_us);
+int ps_actions_mpris_list(char *out_buf, size_t out_cap);
 int ps_actions_exec_async(const char *command);
 int ps_actions_write_custom_stream(PsTargetKind kind, const char *path, double value_0_1);
 
