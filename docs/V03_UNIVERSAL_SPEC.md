@@ -45,10 +45,10 @@ To work out-of-the-box on **GNOME, KDE, Hyprland, Sway, Niri, River, COSMIC, XFC
    - Waiting `settle_window_ms` (or latching early once slots stabilize and centroid moves `> settle_early_mm`) stops 4-finger swipes from misfiring as 2- or 3-finger swipes!
 3. **`EVALUATE`**:
    - Track centroid travel $(\Delta x_{\text{mm}}, \Delta y_{\text{mm}})$ and mean radial spread $R = \frac{1}{N}\sum_{i=1}^N \|p_i - c\|$.
-   - **Tap candidate**: Fingers lift within `tap_max_ms` (`220 ms`) with total travel `< tap_max_travel_mm` (`4.0 mm`). Optional `double_tap_window_ms` for double-taps (`2/3/4/5` fingers).
-   - **Click candidate**: Physical clickpad `BTN_LEFT == 1` while `N` slots active -> click-combo (`click` `2/3/4/5` fingers).
-   - **Pinch candidate**: $|\Delta R| \ge \text{pinch\_threshold\_mm}$ (`6.0 mm`) or $|R/R_0 - 1| \ge 0.14$ before centroid translation exceeds swipe threshold -> classifies `in` or `out`.
-   - **Swipe candidate**: Centroid travel $\ge \text{swipe\_threshold\_mm}$ (`6.0 mm`) -> lock cardinal axis (`up`, `down`, `left`, `right`) within `angle_tolerance_deg` (`45°`) or free vector (`any`).
+   - **Tap / Multi-Tap / Hold / Tap-Hold candidates**: `tap` on clean lift (`<= tap_max_ms`, `< tap_max_travel_mm`); `double_tap` / `triple_tap` when matching multi-tap rules exist; `hold` when fingers dwell `< tap_max_travel_mm` for `hold_ms`; `tap_hold` on tap-then-glide (`1–5` fingers).
+   - **Click candidate**: Physical clickpad `BTN_LEFT == 1` while `N` slots active -> click-combo (`click` `2–5` fingers).
+   - **Pinch & Rotate candidates**: Radial spread $|\Delta R|$ -> `pinch` (`in`, `out`, `in_out`); unwrapped multi-slot angle change $|\Delta \theta| \ge \text{rotate\_threshold\_deg}$ -> `rotate` (`cw`, `ccw`, `cw_ccw`).
+   - **Swipe candidate**: Centroid travel $\ge \text{swipe\_threshold\_mm}$ (`1–5` fingers, with `1`-finger scoped safely to pad `left_edge`/`right_edge`/`top_edge`/`bottom_edge` zones) -> lock axis within `angle_tolerance_deg` or free vector (`any`), optionally rotated by wrist `angle_offset_deg`.
 4. **`ACTIVE_CONTINUOUS` / `ACTIVE_HOLD`**:
    - If matched rule is `slider`, `scroll`, or `key_hold`, stream `140 Hz` updates directly until lift (`slots < N`) or `stop` / watchdog timeout.
    - Zero-loss pre-classification impulse: once classified, apply the full displacement from the settled `anchor` (`t_0`) so the threshold distance isn't "dead travel."
@@ -83,21 +83,40 @@ To work out-of-the-box on **GNOME, KDE, Hyprland, Sway, Niri, River, COSMIC, XFC
 
 ---
 
-## 4. Exhaustive Customization Schema (`~/.config/precislide/config.toml`)
+## 4. Exhaustive Customization Power Model (`~/.config/precislide/config.toml`)
 
-Every combination of `(type, fingers, direction, edge)` can be bound, tuned, inverted, or disabled:
+`precislide` stays **zero-config for casual users** (shipping tuned DE profiles out of the box) while exposing **14 axes of full power-user customization**:
+
+1. **Finger Count & Primitives**: `fingers = 1..5`, `type = "tap" | "double_tap" | "triple_tap" | "hold" | "tap_hold" | "click" | "swipe" | "pinch" | "rotate"`.
+2. **Directions**: `up | down | left | right | up_down | left_right | in | out | in_out | cw | ccw | cw_ccw | any`.
+3. **Pad Regions & Corners (`zone`)**: `full | center | left_edge | right_edge | top_edge | bottom_edge | top_left_corner | top_right_corner | bottom_left_corner | bottom_right_corner` (`edge_width_mm`, `corner_size_mm`). Enables 1-finger edge sliders (volume/brightness) or corner hot-taps!
+4. **Curve Shapes & Quantization**: `curve_type = "smoothstep" | "linear" | "exponential" | "piecewise"` (`exponent`, `curve_points = [[v, g], ...]`), `v_low`, `v_high`, `gain_min`, `gain_max`, `step_pct` (`0` = raw continuous, `5` = notched steps), `min_val`, `max_val`, `wrap`.
+5. **Per-Gesture Geometry & Timing**: `threshold_mm`, `pinch_threshold_ratio`, `rotate_threshold_deg`, `angle_tolerance_deg`, `hold_ms`, `cooldown_ms`, `repeat_delay_ms`, `repeat_rate_hz`, `step_mm`.
+6. **Per-App & Context Matching (`when`)**: Async-cached `when.app`, `when.title` (zero blocking on `evdev` hot path!), `when.modifiers = ["LEFTCTRL"]`, `when.device`, `when.power = "ac" | "battery"`, `when.lid_closed = true | false`.
+7. **Deterministic Rule Resolution (`priority`)**: Sorted by `(specificity: app + modifiers + device + zone, explicit priority, config order)`. Inspect anytime via `precislide-ctl explain`.
+8. **All Action Primitives**: `slider` (`vol`, `mic`, `bright`, `bright_ext`, `kbd_bright`, `pipe:/path`, `unix:/path`, `dbus:...`), `rel_scroll` (`REL_WHEEL_HI_RES` / `REL_HWHEEL_HI_RES` high-res scrub/zoom), `key`, `key_hold`, `mouse_btn`, `mpris`, `dbus`, `exec`, `none`.
+9. **Lifecycle Hooks (`on_begin`, `on_update`, `on_end`, `on_cancel`)**: Chain multiple actions or side-effects cleanly on any gesture phase.
+10. **Per-Gesture OSD Overrides**: `osd_silent`, `osd_icon`, `osd_label`.
+11. **Per-Device Calibration & Ergonomics (`[device."..."]`)**: `swap_xy`, `invert_x`, `invert_y`, `res_x`, `res_y`, `edge_guard_mm`, `deadzone_left_mm`, `deadzone_right_mm`, **`angle_offset_deg`** (rotates swipe vector to match natural angled wrist posture!).
+12. **Includes & Live Profiles**: `include = ["profiles/*.toml"]`, `[profile.<name>]` blocks switched dynamically via hotkey or `precislide-ctl profile <name>`.
 
 ```toml
 [general]
 mode = "standalone"          # standalone | hybrid | ipc_only
 profile = "auto"             # auto | kde | gnome | hyprland | sway | xfce | generic | custom
+include = ["profiles/*.toml"]
 settle_window_ms = 30
 click_stabilize_ms = 40
 rearm_after_zero = true
 tap_max_ms = 220
+double_tap_window_ms = 260   # Only delays single-tap if a matching double_tap rule exists
+hold_ms = 350
 tap_max_travel_mm = 4.0
 swipe_threshold_mm = 6.0
 pinch_threshold_ratio = 0.14
+rotate_threshold_deg = 12.0
+edge_width_mm = 10.0
+corner_size_mm = 16.0
 edge_guard_mm = 5.0
 typing_guard_ms = 250
 ignore_when_locked = true
@@ -116,30 +135,60 @@ momentum_coast = false
 
 [backends]
 alsa_card = "auto"           # auto | default | hw:0 | hw:1
-# Also supports per-device blocks: [device."Magic Trackpad"] invert_x = true, swap_xy = false
+
+[device."Magic Trackpad"]
+angle_offset_deg = -7.0      # Match natural angled desk posture without breaking pad edge zones
+swap_xy = false
+invert_x = false
+invert_y = false
 
 [[gesture]]
 id = "vol_4f"
-enabled = true
-type = "swipe"               # tap | double_tap | click | swipe | pinch
-fingers = 4                  # 2 | 3 | 4 | 5
-direction = "up_down"        # up | down | left | right | up_down | left_right | in | out | in_out | any
-action = "slider"            # slider | key | key_hold | mpris | dbus | exec | scroll
-target = "vol"               # vol | mic | bright | bright_ext | kbd_bright
-invert = false
-# Optional per-gesture curve override:
+priority = 0
+type = "swipe"
+fingers = 4
+direction = "up_down"
+zone = "full"
+action = "slider"
+target = "vol"
+curve_type = "smoothstep"    # smoothstep | linear | exponential | piecewise
 v_low = 0.20
 v_high = 2.20
 gain_min = 0.65
 gain_max = 3.20
+step_pct = 0                 # 0 = continuous native units; >0 = tactile step size
 
 [[gesture]]
-id = "overview_3f"
+id = "vol_fine_ctrl_4f"
+priority = 10
 type = "swipe"
+fingers = 4
+direction = "up_down"
+when = { modifiers = ["LEFTCTRL"] }
+action = "slider"
+target = "vol"
+curve_type = "linear"
+gain_min = 0.25
+gain_max = 0.25              # Ultra-fine constant precision gear when holding Ctrl
+
+[[gesture]]
+id = "edge_bright_1f"
+type = "swipe"
+fingers = 1
+zone = "right_edge"
+direction = "up_down"
+action = "slider"
+target = "bright"
+
+[[gesture]]
+id = "browser_zoom_3f"
+priority = 10
+type = "pinch"
 fingers = 3
-direction = "up"
-action = "key"
-keys = ["SUPER"]             # Or action = "dbus" on KDE/GNOME via profile
+direction = "in_out"
+when = { app = "firefox|chromium|google-chrome" }
+action = "rel_scroll"        # Or key step ["LEFTCTRL", "EQUAL"] / ["LEFTCTRL", "MINUS"]
+target = "zoom"
 
 [[gesture]]
 id = "alttab_3f"
@@ -154,25 +203,40 @@ step_mm = 18.0
 repeat = true
 
 [[gesture]]
-id = "media_4f_tap"
-type = "tap"
+id = "media_4f_hold"
+type = "hold"
 fingers = 4
-action = "mpris"             # PlayPause | Next | Previous | Stop
+hold_ms = 400
+action = "mpris"
 target = "PlayPause"
 
 [[gesture]]
-id = "custom_cmd_5f"
-type = "pinch"
+id = "timeline_rotate_2f"
+type = "rotate"
+fingers = 2
+direction = "cw_ccw"
+when = { app = "kdenlive|resolve|audacity|blender" }
+action = "rel_scroll"
+target = "wheel_hi_res"
+cooldown_ms = 0
+
+[[gesture]]
+id = "custom_fifo_5f"
+type = "swipe"
 fingers = 5
-direction = "in"
-action = "exec"
-command = "systemctl suspend"
+direction = "left_right"
+action = "slider"
+target = "pipe:/tmp/my-synth-knob.fifo"
+osd_silent = true
 ```
 
 ### Companion CLI Diagnostics
 - `precislided --probe`: Inspect touchpads, Semi-MT/Type-A flags, `absinfo.resolution`, `/dev/uinput` permissions, audio/brightness/OSD backends, and active DE profile.
-- `precislided --doctor`: Detect compositor gesture collisions (GNOME 3F gestures, KWin 4F gestures, missing `uinput`/backlight ACLs, startup D-Bus activation state) and print targeted fixes.
-- `precislided --monitor`: Live terminal HUD displaying active MT slots, physical mm coordinates, filtered velocity, classified gesture, and matched `[[gesture]]` rule ID (`--dry-run`).
+- `precislided --validate [-c <file>]`: Syntax, schema, curve-bounds, and shadowed-rule validator (non-zero exit on errors; ideal for CI and config edits).
+- `precislided --doctor`: Detect compositor gesture collisions (GNOME 3F gestures, KWin 4F gestures, missing `uinput`/backlight ACLs, startup D-Bus activation state, missing window tracker permissions) and print targeted fixes.
+- `precislided --monitor`: Live terminal HUD displaying active MT slots, physical mm coordinates, zone, active app/modifiers, filtered velocity, classified gesture, and matched `[[gesture]]` rule ID (`--dry-run`).
+- `precislide-ctl explain`: Print the rule resolution trace for the last classified gesture (why rule A matched over rule B).
+- `precislide-ctl profile <name>`: Switch active `[profile.<name>]` rule overlay on the fly.
 - `precislided --bench <trace.bin>`: Deterministic latency & velocity-curve benchmark against recorded `evdev` traces.
 
-*(See [docs/EDGE_CASES_AND_HARDENING.md](EDGE_CASES_AND_HARDENING.md) for the complete register of `SYN_DROPPED`, Semi-MT/Type-A, clickpad wobble, boot-race lazy re-probe, D-Bus activatable OSD, and UID socket isolation rules.)*
+*(See [docs/EDGE_CASES_AND_HARDENING.md](EDGE_CASES_AND_HARDENING.md) for the complete register of `SYN_DROPPED`, Semi-MT/Type-A, clickpad wobble, async `when.app` cache, zero-delay `double_tap`, `rotate` unwrap, boot-race lazy re-probe, D-Bus activatable OSD, and UID socket isolation rules.)*

@@ -45,15 +45,15 @@
 - [ ] **Smoothness v2**:
   - Adaptive **One-Euro (`1€`) low-pass filter** in mm-space (zero slow tremor, zero fast-flick lag) + Bluetooth burst velocity smoothing
   - **Native device-resolution accumulator**: dispatch raw `max_brightness` (`0..max_val`) and `PA_VOLUME_NORM` fractional steps while throttling OSD IPC to `1%` / `~60 Hz`
-  - Optional **perceptual audio (dB)** & **perceptual backlight (gamma)** response curves
+  - Selectable **curve shapes** (`smoothstep`, `linear`, `exponential`, `piecewise`) + `step_pct` / `min_val` / `max_val` / `wrap` + optional **perceptual audio (dB)** & **perceptual backlight (gamma)** curves
   - Optional **momentum coasting** (`120 Hz` `timerfd` decay with instant touch brake)
 - [ ] **Standalone Multitouch Classifier (`src/gesture/`)**:
-  - Coherent `settle_window_ms` finger-count stabilization (`2`, `3`, `4`, `5` fingers)
-  - Full classification: `tap`, `double_tap`, `click`, `swipe` (`up`, `down`, `left`, `right`, `up_down`, `left_right`, `any`), `pinch` (`in`, `out`, `in_out`), plus edge zones & `libudev` disable-while-typing guard
-  - Modes: `standalone | hybrid | ipc_only` + auto-detected DE default profiles
+  - Coherent `settle_window_ms` finger-count stabilization (`1–5` fingers, `1F` scoped safely to edge/corner `zone`s)
+  - Full classification: `tap`, `double_tap`, `triple_tap`, `hold` (`hold_ms`), `tap_hold`, `click`, `swipe`, `pinch`, `rotate` (`cw`/`ccw`), wrist `angle_offset_deg`, clickpad stabilization, and `libudev` DWT guard
+  - Modes: `standalone | hybrid | ipc_only` + auto-detected DE default profiles + switchable `[profile.<name>]` overlays
 - [ ] **Cross-Everything Action Engine (`src/actions/`)**:
-  - `slider` (per-gesture curve overrides), `key` / `key_hold` (`/dev/uinput` virtual keyboard with guaranteed key-release on cancel/lift), `mpris` (`libdbus-1`), arbitrary `dbus`, and non-blocking async `exec`
-- [ ] **Full `[[gesture]]` TOML Customization + Diagnostics**: `precislided --monitor` live HUD & `--bench`
+  - `slider` (with per-gesture curve & `pipe:/unix:/dbus:` custom hooks), `rel_scroll` (`REL_WHEEL_HI_RES` / `REL_HWHEEL_HI_RES`), `key` / `key_hold` (`/dev/uinput`), `mouse_btn`, `mpris`, `dbus`, async `exec`, and `on_begin`/`on_update`/`on_end`/`on_cancel` chains
+- [ ] **Context Rules & Max Customization Diagnostics**: Async cached `when.app`/`when.title`/`when.modifiers`/`when.device`/`when.power`/`when.lid_closed`, `precislided --validate`, `--doctor`, `--monitor`, `--bench`, and `precislide-ctl explain` / `profile`
 - [ ] **Backend & Build Parity**: Native `libpipewire-0.3` backend, `libudev` netlink hotplug, `SwayOSD`/`Wob` OSD adapters, `Meson` build system alongside `Makefile`
 - [ ] **Sanitizer + Replay CI**: ASan/UBSan + recorded multi-finger `evdev` binary trace replay tests
 

@@ -107,3 +107,28 @@ This document catalogs real-world Linux hardware, protocol, compositor, security
 - **Solution**:
   - Fallback socket path to `/tmp/precislide-<uid>.sock` (`0600` mode, same UID check) and ctl reply sockets to `/tmp/precislide-ctl-<uid>-<pid>.sock`.
   - Template `ExecStart=@BINDIR@/precislided` during `make install` / Meson install (`PREFIX=/usr`, `/usr/local`, `/nix/store/...`, `~/.local`).
+
+---
+
+## 5. Power-User Customization Edge Cases
+
+### 5.1 Active-Window (`when.app`) Latency & Compositor Restrictions
+- **Trap**: Querying Wayland compositors (`hyprctl`, `swaymsg`, KWin scripts, GNOME Shell) synchronously when a gesture starts can add `10–40 ms` latency or stall under heavy compositor load. GNOME Shell also restricts unprivileged window-title introspection without an extension.
+- **Solution**: Maintain an **asynchronous non-blocking `active_app` cache** updated via event subscription (`swaymsg -m`, Hyprland IPC socket2, X11 `PropertyNotify`, KDE D-Bus focus hook) outside the `evdev` hot path. If window introspection is unavailable in a restricted Wayland compositor, `precislided --doctor` explicitly notifies the user and `when.app` rules gracefully fail-closed without blocking global fallbacks.
+
+### 5.2 Multi-Tap (`double_tap` / `triple_tap`) Single-Tap Latency Trap
+- **Trap**: Always waiting `double_tap_window_ms` (`260 ms`) before dispatching a single tap makes normal 3- or 4-finger single-taps feel sluggish!
+- **Solution**: Track `has_multitap_rule(fingers, zone, modifiers)` per rule signature. Fire single `tap` **immediately on lift (`0 ms` delay)** unless a `double_tap` or `triple_tap` rule actually exists for that exact `(fingers, zone, modifiers)` tuple.
+
+### 5.3 Two-Finger Rotation (`rotate`) Angle Wraparound & Semi-MT Guard
+- **Trap**: Raw `atan2(y2 - y1, x2 - x1)` jumps by $2\pi$ across $-\pi / +\pi$, causing sudden `360°` jumps mid-twist; additionally, fingers placed closer than `~15 mm` cause noisy angle flips, and `INPUT_PROP_SEMI_MT` cannot measure rotation accurately.
+- **Solution**: Unwrap $\Delta \theta \in (-\pi, \pi]$ incrementally per `SYN_REPORT`, require inter-finger baseline distance $\ge 15\text{ mm}$, and skip `rotate` matching on `INPUT_PROP_SEMI_MT` devices.
+
+### 5.4 Wrist Angle Rotation (`angle_offset_deg`) vs. Physical Pad Zones (`zone`)
+- **Trap**: Rotating raw `(x, y)` coordinates before checking `zone` (`right_edge`, `top_left_corner`) shifts the physical pad boundary off the glass!
+- **Solution**: Evaluate `zone` in **raw physical pad coordinates**, and apply wrist `angle_offset_deg` rotation strictly to relative **motion vectors `(dx, dy)`** used for swipe orientation and axis projection.
+
+### 5.5 Overlapping / Shadowed Rule Conflicts
+- **Trap**: With 14 customization dimensions (`app`, `modifiers`, `device`, `zone`, `priority`, `type`, `fingers`, `direction`), users can write two rules where one unintentionally shadows another.
+- **Solution**: Enforce deterministic specificity ranking (`(has_app + has_modifiers + has_device + has_zone, priority, declaration_order)`), run `precislided --validate` to warn on shadowed rules, and expose `precislide-ctl explain` to trace the winning rule for any live gesture.
+
