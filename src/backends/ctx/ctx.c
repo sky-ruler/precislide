@@ -220,8 +220,11 @@ static int run_hypr_watcher(void) {
         }
         if (pfds[0].revents & POLLIN) break;
         if (pfds[1].revents & (POLLIN | POLLHUP | POLLERR)) {
-            ssize_t n = read(fd, line + len, sizeof(line) - 1 - len);
+            if (len >= sizeof(line) - 1) len = 0;
+            size_t avail = sizeof(line) - 1 - len;
+            ssize_t n = read(fd, line + len, avail);
             if (n <= 0) break;
+            if ((size_t)n > avail) n = (ssize_t)avail;
             len += (size_t)n;
             line[len] = '\0';
             char *s = line, *nl = NULL;
@@ -234,6 +237,7 @@ static int run_hypr_watcher(void) {
                 s = nl + 1;
             }
             size_t rem = strlen(s);
+            if (rem >= sizeof(line) - 1) rem = 0;
             if (rem > 0 && s != line) memmove(line, s, rem);
             len = rem;
         }
@@ -282,9 +286,12 @@ static int run_sway_i3_watcher(void) {
             memcpy(&plen, hdr + 6, 4);
             size_t to_read = plen < sizeof(payload) - 1 ? plen : sizeof(payload) - 1;
             size_t got = 0;
-            while (got < to_read) {
-                ssize_t r = read(fd, payload + got, to_read - got);
+            while (got < to_read && to_read < sizeof(payload)) {
+                size_t avail = to_read - got;
+                if (avail >= sizeof(payload)) avail = sizeof(payload) - 1;
+                ssize_t r = read(fd, payload + got, avail);
                 if (r <= 0) break;
+                if ((size_t)r > avail) r = (ssize_t)avail;
                 got += (size_t)r;
             }
             payload[got] = '\0';
