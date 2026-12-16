@@ -1,32 +1,37 @@
-#include "backends.h"
+#include "precislide/backends.h"
+#include "precislide/log.h"
 
 #include <string.h>
 #include <strings.h>
 
 #ifdef PRECISLIDE_HAVE_DBUS
-extern OsdBackend ps_osd_kde;
-extern OsdBackend ps_osd_gnome;
-extern OsdBackend ps_osd_notify;
+extern PsOsdBackend ps_osd_kde;
+extern PsOsdBackend ps_osd_gnome;
+extern PsOsdBackend ps_osd_notify;
 #endif
 
-static int null_osd_init(OsdBackend *self, const PrecislideConfig *cfg) {
+static int null_osd_init(PsOsdBackend *self, const PrecislideConfig *cfg) {
     (void)self;
     (void)cfg;
     return 0;
 }
-static void null_osd_vol(OsdBackend *self, int pct) {
+static void null_osd_vol(PsOsdBackend *self, int pct, const char *icon, const char *label) {
     (void)self;
     (void)pct;
+    (void)icon;
+    (void)label;
 }
-static void null_osd_bright(OsdBackend *self, int pct) {
+static void null_osd_bright(PsOsdBackend *self, int pct, const char *icon, const char *label) {
     (void)self;
     (void)pct;
+    (void)icon;
+    (void)label;
 }
-static void null_osd_destroy(OsdBackend *self) {
+static void null_osd_destroy(PsOsdBackend *self) {
     (void)self;
 }
 
-static OsdBackend ps_osd_null = {
+static PsOsdBackend ps_osd_null = {
     .name = "none",
     .init = null_osd_init,
     .show_volume = null_osd_vol,
@@ -35,8 +40,8 @@ static OsdBackend ps_osd_null = {
     .ctx = NULL
 };
 
-OsdBackend *osd_select_backend(const PrecislideConfig *cfg) {
-    OsdBackend *candidates[] = {
+PsOsdBackend *ps_osd_select(const PrecislideConfig *cfg) {
+    PsOsdBackend *candidates[] = {
 #ifdef PRECISLIDE_HAVE_DBUS
         &ps_osd_kde,
         &ps_osd_gnome,
@@ -55,7 +60,7 @@ OsdBackend *osd_select_backend(const PrecislideConfig *cfg) {
 
     size_t count = sizeof(candidates) / sizeof(candidates[0]);
     for (size_t i = 0; i < count; i++) {
-        OsdBackend *b = candidates[i];
+        PsOsdBackend *b = candidates[i];
         if (!auto_mode && strcasecmp(b->name, pref) != 0) continue;
         if (strcmp(b->name, "none") == 0 && auto_mode) continue;
         if (b->init(b, cfg) == 0) {
@@ -64,6 +69,6 @@ OsdBackend *osd_select_backend(const PrecislideConfig *cfg) {
         }
     }
 
-    PS_WARN("No OSD backend active; visual popups disabled");
+    PS_WARN("No OSD backend active yet; will retry lazily");
     return &ps_osd_null;
 }

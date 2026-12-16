@@ -1,4 +1,5 @@
-#include "backends.h"
+#include "precislide/backends.h"
+#include "precislide/log.h"
 
 #ifdef PRECISLIDE_HAVE_DBUS
 #include <string.h>
@@ -38,7 +39,7 @@ int ps_dbus_name_has_owner(DBusConnection *conn, const char *service) {
     dbus_message_append_args(msg, DBUS_TYPE_STRING, &service, DBUS_TYPE_INVALID);
     DBusError err;
     dbus_error_init(&err);
-    DBusMessage *reply = dbus_connection_send_with_reply_and_block(conn, msg, 250, &err);
+    DBusMessage *reply = dbus_connection_send_with_reply_and_block(conn, msg, 150, &err);
     dbus_message_unref(msg);
     if (dbus_error_is_set(&err) || !reply) {
         dbus_error_free(&err);
@@ -54,6 +55,44 @@ int ps_dbus_name_has_owner(DBusConnection *conn, const char *service) {
     }
     dbus_message_unref(reply);
     return owned ? 1 : 0;
+}
+
+int ps_dbus_is_available(DBusConnection *conn, const char *service) {
+    if (ps_dbus_name_has_owner(conn, service)) return 1;
+    if (!conn || !service) return 0;
+
+    DBusMessage *msg = dbus_message_new_method_call(
+        "org.freedesktop.DBus", "/org/freedesktop/DBus",
+        "org.freedesktop.DBus", "ListActivatableNames");
+    if (!msg) return 0;
+
+    DBusError err;
+    dbus_error_init(&err);
+    DBusMessage *reply = dbus_connection_send_with_reply_and_block(conn, msg, 150, &err);
+    dbus_message_unref(msg);
+    if (dbus_error_is_set(&err) || !reply) {
+        dbus_error_free(&err);
+        if (reply) dbus_message_unref(reply);
+        return 0;
+    }
+
+    int found = 0;
+    DBusMessageIter it, arr;
+    if (dbus_message_iter_init(reply, &it) &&
+        dbus_message_iter_get_arg_type(&it) == DBUS_TYPE_ARRAY) {
+        dbus_message_iter_recurse(&it, &arr);
+        while (dbus_message_iter_get_arg_type(&arr) == DBUS_TYPE_STRING) {
+            const char *name = NULL;
+            dbus_message_iter_get_basic(&arr, &name);
+            if (name && strcmp(name, service) == 0) {
+                found = 1;
+                break;
+            }
+            dbus_message_iter_next(&arr);
+        }
+    }
+    dbus_message_unref(reply);
+    return found;
 }
 #else
 typedef int ps_dbus_stub_t;

@@ -1,6 +1,8 @@
-#include "backends.h"
+#include "precislide/backends.h"
 
 #ifdef PRECISLIDE_HAVE_DBUS
+#include <math.h>
+
 static const char *GSD_DEST  = "org.gnome.SettingsDaemon.Power";
 static const char *GSD_PATH  = "/org/gnome/SettingsDaemon/Power";
 static const char *GSD_IFACE = "org.gnome.SettingsDaemon.Power.Screen";
@@ -17,7 +19,7 @@ static int gnome_get_bright(DBusConnection *conn, dbus_int32_t *out) {
 
     DBusError err;
     dbus_error_init(&err);
-    DBusMessage *reply = dbus_connection_send_with_reply_and_block(conn, msg, 300, &err);
+    DBusMessage *reply = dbus_connection_send_with_reply_and_block(conn, msg, 150, &err);
     dbus_message_unref(msg);
     if (dbus_error_is_set(&err) || !reply) {
         dbus_error_free(&err);
@@ -39,16 +41,17 @@ static int gnome_get_bright(DBusConnection *conn, dbus_int32_t *out) {
     return rc;
 }
 
-static int gnome_bright_init(BrightBackend *self, const PrecislideConfig *cfg) {
-    (void)self;
+static int gnome_bright_init(PsBrightBackend *self, const PrecislideConfig *cfg) {
     (void)cfg;
     DBusConnection *conn = ps_dbus_get_bus(DBUS_BUS_SESSION);
     if (!conn || !ps_dbus_name_has_owner(conn, GSD_DEST)) return -1;
     dbus_int32_t val = -1;
-    return gnome_get_bright(conn, &val);
+    if (gnome_get_bright(conn, &val) != 0) return -1;
+    self->native_max = 100;
+    return 0;
 }
 
-static int gnome_bright_fetch(BrightBackend *self, double *pct_out) {
+static int gnome_bright_fetch(PsBrightBackend *self, double *pct_out) {
     (void)self;
     DBusConnection *conn = ps_dbus_get_bus(DBUS_BUS_SESSION);
     if (!conn) return -1;
@@ -58,19 +61,19 @@ static int gnome_bright_fetch(BrightBackend *self, double *pct_out) {
     return 0;
 }
 
-static int gnome_bright_apply(BrightBackend *self, int pct) {
+static int gnome_bright_apply(PsBrightBackend *self, double raw_pct) {
     (void)self;
     DBusConnection *conn = ps_dbus_get_bus(DBUS_BUS_SESSION);
     if (!conn) return -1;
-    if (pct < 0) pct = 0;
-    if (pct > 100) pct = 100;
+    if (raw_pct < 0.0) raw_pct = 0.0;
+    if (raw_pct > 100.0) raw_pct = 100.0;
 
     DBusMessage *msg = dbus_message_new_method_call(
         GSD_DEST, GSD_PATH, "org.freedesktop.DBus.Properties", "Set");
     if (!msg) return -1;
 
     const char *prop = "Brightness";
-    dbus_int32_t val = (dbus_int32_t)pct;
+    dbus_int32_t val = (dbus_int32_t)llround(raw_pct);
     DBusMessageIter it, sub;
     dbus_message_iter_init_append(msg, &it);
     dbus_message_iter_append_basic(&it, DBUS_TYPE_STRING, &GSD_IFACE);
@@ -85,16 +88,17 @@ static int gnome_bright_apply(BrightBackend *self, int pct) {
     return 0;
 }
 
-static void gnome_bright_destroy(BrightBackend *self) {
+static void gnome_bright_destroy(PsBrightBackend *self) {
     (void)self;
 }
 
-BrightBackend ps_bright_gnome = {
+PsBrightBackend ps_bright_gnome = {
     .name = "gnome",
+    .native_max = 100,
+    .handles_native_osd = 1,
     .init = gnome_bright_init,
     .fetch = gnome_bright_fetch,
     .apply = gnome_bright_apply,
-    .handles_native_osd = 1,
     .destroy = gnome_bright_destroy,
     .ctx = NULL
 };

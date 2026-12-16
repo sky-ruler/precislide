@@ -1,10 +1,15 @@
 #define _POSIX_C_SOURCE 200809L
-#include "backends.h"
-#include "config.h"
-#include "curve.h"
-#include "input.h"
-#include "ipc.h"
-#include "precislide.h"
+#include "precislide/actions.h"
+#include "precislide/backends.h"
+#include "precislide/config.h"
+#include "precislide/curve.h"
+#include "precislide/filter.h"
+#include "precislide/gesture.h"
+#include "precislide/input.h"
+#include "precislide/ipc.h"
+#include "precislide/log.h"
+#include "precislide/types.h"
+#include "precislide/worker.h"
 
 #include <errno.h>
 #include <math.h>
@@ -16,180 +21,410 @@
 #include <unistd.h>
 
 typedef struct {
-    PrecislideTarget mode;
-    int dir_sign;
-    int active_dev;
+    const PrecislideConfig *cfg;
+    PsAudioBackend *audio;
+    PsBrightBackend *bright;
+    PsOsdBackend *osd;
+    PsActionDispatcher *actions;
+    PsAsyncWorker *worker;
+
+    /* Active continuous session state */
+    int active;
+    PsTargetKind target_kind;
+    char custom_path[192];
+    const PsGestureRule *rule;
     double target_pct;
-    int last_sent_pct;
-    long long mode_start_ms;
+    double max_pct;
+    double min_pct;
+    int last_sent_int;
+    double last_sent_raw;
+    long long last_bright_dbus_ms;
+    long long last_osd_ms;
     double last_vel;
-} SliderSession;
+    int osd_silent;
+    char osd_icon[64];
+    char osd_label[64];
+
+    /* Capped exponential retry state for boot startup races */
+    long long next_audio_retry_ms;
+    int audio_backoff_ms;
+    long long next_bright_retry_ms;
+    int bright_backoff_ms;
+    long long next_osd_retry_ms;
+    int osd_backoff_ms;
+
+    /* Cached IPC-override slider timing */
+    PsOneEuroFilter ipc_filter;
+    double ipc_prev_x;
+    double ipc_prev_y;
+    int ipc_dir_sign;
+    int ipc_dev;
+    long long ipc_start_ms;
+    long long ipc_last_ms;
+} DaemonState;
 
 static volatile sig_atomic_t g_running = 1;
 static volatile sig_atomic_t g_reload = 0;
 
 static void handle_sig(int sig) {
-    if (sig == SIGHUP) {
-        g_reload = 1;
-    } else {
-        g_running = 0;
-    }
+    if (sig == SIGHUP) g_reload = 1;
+    else g_running = 0;
 }
 
 static void print_usage(const char *argv0) {
     printf("Usage: %s [OPTIONS]\n"
-           "Precision Touchpad continuous slider daemon (v%s)\n\n"
+           "Universal Precision Touchpad Gesture & Continuous Slider Daemon (v%s)\n\n"
            "Options:\n"
            "  -c, --config <path>   Load explicit TOML config file\n"
            "  -d, --device <filter> Touchpad path (/dev/input/eventN) or name substring\n"
            "  -s, --socket <path>   Override UNIX control socket path\n"
            "      --list-devices    List discovered multitouch touchpads and exit\n"
-           "      --probe           Probe input + audio/brightness/OSD backends and exit\n"
+           "      --probe           Probe hardware, uinput, and backends and exit\n"
+           "      --validate        Validate configuration & rule conflicts and exit\n"
+           "      --doctor          Run conflict, permission, and backend health checks\n"
+           "      --monitor         Live dry-run touchpad gesture & velocity monitor\n"
+           "      --bench <frames>  Run synthetic hot-loop latency benchmark\n"
            "  -v, --version         Show version and exit\n"
            "  -h, --help            Show this help message\n",
            argv0, PRECISLIDE_VERSION);
 }
 
-static int resolve_dir_sign(const PrecislideConfig *cfg, PrecislideTarget target, int override_sign) {
-    int sign = 1;
-    if (target == PRECISLIDE_TARGET_VOL && cfg->invert_vol) sign = -1;
-    if (target == PRECISLIDE_TARGET_BRIGHT && cfg->invert_bright) sign = -1;
-    if (override_sign != 0) sign *= override_sign;
-    return sign;
+static void async_worker_cb(void *ctx, int job_type, int value) {
+    DaemonState *st = (DaemonState *)ctx;
+    (void)st;
+    (void)job_type;
+    (void)value;
 }
 
-static double target_max_pct(const PrecislideConfig *cfg, PrecislideTarget target) {
-    if (target == PRECISLIDE_TARGET_VOL) return (double)cfg->max_volume_pct;
-    return 100.0;
-}
-
-static void dispatch_target_pct(const PrecislideConfig *cfg, AudioBackend *audio,
-                                BrightBackend *bright, OsdBackend *osd,
-                                SliderSession *st) {
-    double max_p = target_max_pct(cfg, st->mode);
-    if (st->target_pct < 0.0) st->target_pct = 0.0;
-    if (st->target_pct > max_p) st->target_pct = max_p;
-
-    int rounded = (int)llround(st->target_pct);
-    if (rounded == st->last_sent_pct) return;
-    st->last_sent_pct = rounded;
-
-    if (st->mode == PRECISLIDE_TARGET_VOL && audio) {
-        if (audio->apply(audio, rounded) == 0 && osd) {
-            osd->show_volume(osd, rounded);
+static void lazy_retry_backends(DaemonState *st, long long t_now) {
+    if (strcmp(st->audio->name, "none") == 0 && strcmp(st->cfg->audio_backend, "none") != 0 &&
+        t_now >= st->next_audio_retry_ms) {
+        st->audio = ps_audio_select(st->cfg);
+        if (strcmp(st->audio->name, "none") == 0) {
+            st->audio_backoff_ms = (st->audio_backoff_ms > 0) ? st->audio_backoff_ms * 2 : 100;
+            if (st->audio_backoff_ms > 2000) st->audio_backoff_ms = 2000;
+            st->next_audio_retry_ms = t_now + st->audio_backoff_ms;
         }
-    } else if (st->mode == PRECISLIDE_TARGET_BRIGHT && bright) {
-        if (bright->apply(bright, rounded) == 0 && osd && !bright->handles_native_osd) {
-            osd->show_brightness(osd, rounded);
+    }
+    if (strcmp(st->bright->name, "none") == 0 && strcmp(st->cfg->bright_backend, "none") != 0 &&
+        t_now >= st->next_bright_retry_ms) {
+        st->bright = ps_bright_select(st->cfg);
+        if (strcmp(st->bright->name, "none") == 0) {
+            st->bright_backoff_ms = (st->bright_backoff_ms > 0) ? st->bright_backoff_ms * 2 : 100;
+            if (st->bright_backoff_ms > 2000) st->bright_backoff_ms = 2000;
+            st->next_bright_retry_ms = t_now + st->bright_backoff_ms;
+        }
+    }
+    if (strcmp(st->osd->name, "none") == 0 && strcmp(st->cfg->osd_backend, "none") != 0 &&
+        t_now >= st->next_osd_retry_ms) {
+        st->osd = ps_osd_select(st->cfg);
+        if (strcmp(st->osd->name, "none") == 0) {
+            st->osd_backoff_ms = (st->osd_backoff_ms > 0) ? st->osd_backoff_ms * 2 : 100;
+            if (st->osd_backoff_ms > 2000) st->osd_backoff_ms = 2000;
+            st->next_osd_retry_ms = t_now + st->osd_backoff_ms;
         }
     }
 }
 
-static void apply_displacement(const PrecislideConfig *cfg, const TouchpadDevice *tp,
-                               AudioBackend *audio, BrightBackend *bright,
-                               OsdBackend *osd, SliderSession *st,
-                               double dx, double dy, double dt_sec) {
-    double raw_d = (st->mode == PRECISLIDE_TARGET_VOL) ? -dy : dx;
-    raw_d *= (double)st->dir_sign;
+static int slider_begin(DaemonState *st, PsTargetKind target, const char *custom_path,
+                        const PsGestureRule *rule, long long t_now) {
+    lazy_retry_backends(st, t_now);
 
-    int span = (st->mode == PRECISLIDE_TARGET_VOL)
-               ? (tp->max_y - tp->min_y)
-               : (tp->max_x - tp->min_x);
-    int res  = (st->mode == PRECISLIDE_TARGET_VOL) ? tp->res_y : tp->res_x;
+    double cur = 50.0;
+    double min_p = 0.0, max_p = 100.0;
 
-    double norm_d = curve_normalize_delta(&cfg->curve, raw_d, span, res);
-    if (fabs(norm_d) <= cfg->min_step_norm) return;
-
-    double vel = 0.0;
-    st->target_pct += curve_apply_delta(&cfg->curve, norm_d, dt_sec, &vel);
-    st->last_vel = vel;
-    dispatch_target_pct(cfg, audio, bright, osd, st);
-}
-
-static void start_session(const PrecislideConfig *cfg, InputManager *im,
-                          AudioBackend *audio, BrightBackend *bright,
-                          OsdBackend *osd, SliderSession *st,
-                          const IpcCommand *cmd, long long t_now) {
-    double cur = 0.0;
-    int ok = -1;
-    if (cmd->target == PRECISLIDE_TARGET_VOL && audio) {
-        ok = audio->fetch(audio, &cur);
-    } else if (cmd->target == PRECISLIDE_TARGET_BRIGHT && bright) {
-        ok = bright->fetch(bright, &cur);
+    if (target == PS_TARGET_VOL) {
+        if (!st->audio || st->audio->fetch(st->audio, &cur) != 0) return -1;
+        max_p = (rule && rule->max_val > 0.0) ? rule->max_val : (double)st->cfg->max_volume_pct;
+        cur = ps_scale_from_device(cur, max_p, st->cfg->audio_scale, 1.8);
+    } else if (target == PS_TARGET_BRIGHT) {
+        if (!st->bright || st->bright->fetch(st->bright, &cur) != 0) return -1;
+        min_p = (rule && rule->min_val > 0.0) ? rule->min_val : (double)st->cfg->min_brightness_pct;
+        max_p = (rule && rule->max_val > 0.0) ? rule->max_val : 100.0;
+        cur = ps_scale_from_device(cur, max_p, st->cfg->bright_scale, 1.8);
+    } else if (target == PS_TARGET_PIPE || target == PS_TARGET_UNIX) {
+        cur = 50.0;
+        if (custom_path) snprintf(st->custom_path, sizeof(st->custom_path), "%s", custom_path);
+    } else {
+        return -1;
     }
-    if (ok != 0) return;
 
-    st->mode = cmd->target;
-    st->dir_sign = resolve_dir_sign(cfg, cmd->target, cmd->dir_override);
+    st->active = 1;
+    st->target_kind = target;
+    st->rule = rule;
     st->target_pct = cur;
-    st->last_sent_pct = (int)llround(cur);
-    st->mode_start_ms = t_now;
-    st->active_dev = -1;
+    st->min_pct = min_p;
+    st->max_pct = max_p;
+    st->last_sent_int = (int)llround(cur);
+    st->last_sent_raw = cur;
+    st->osd_silent = rule ? rule->osd_silent : 0;
+    if (rule && rule->osd_icon[0]) snprintf(st->osd_icon, sizeof(st->osd_icon), "%s", rule->osd_icon);
+    else st->osd_icon[0] = '\0';
+    if (rule && rule->osd_label[0]) snprintf(st->osd_label, sizeof(st->osd_label), "%s", rule->osd_label);
+    else st->osd_label[0] = '\0';
 
-    /* Pick the touchpad currently reporting active fingers (preferring quad_down). */
-    for (int i = 0; i < im->count; i++) {
-        double cx = 0.0, cy = 0.0;
-        if (im->devs[i].quad_down || input_compute_centroid(&im->devs[i], &cx, &cy) > 0) {
-            st->active_dev = i;
-            if (im->devs[i].quad_down) break;
-        }
+    if (rule && rule->on_begin_cmd[0]) ps_actions_exec_async(rule->on_begin_cmd);
+    return 0;
+}
+
+static void slider_apply_delta(DaemonState *st, double norm_d, double dt_sec,
+                               long long t_now, int force_flush) {
+    if (!st->active) return;
+    const PsCurveConfig *curve = (st->rule && st->rule->has_curve_override)
+                                 ? &st->rule->curve : &st->cfg->curve;
+    double vel = 0.0;
+    double dp = ps_curve_apply(curve, norm_d, dt_sec, &vel);
+    st->last_vel = vel;
+    st->target_pct += dp;
+
+    double step_pct = st->rule ? st->rule->step_pct : 0.0;
+    int wrap = st->rule ? st->rule->wrap : 0;
+    if (wrap && st->max_pct > st->min_pct) {
+        double span = st->max_pct - st->min_pct;
+        while (st->target_pct > st->max_pct) st->target_pct -= span;
+        while (st->target_pct < st->min_pct) st->target_pct += span;
+    } else {
+        if (st->target_pct < st->min_pct) st->target_pct = st->min_pct;
+        if (st->target_pct > st->max_pct) st->target_pct = st->max_pct;
     }
 
-    if (st->active_dev >= 0) {
-        TouchpadDevice *tp = &im->devs[st->active_dev];
-        double cx = 0.0, cy = 0.0;
-        if (input_compute_centroid(tp, &cx, &cy) > 0) {
-            if (tp->quad_down && tp->anchor_valid && (t_now - tp->anchor_ms) < 250) {
-                double dt = (double)(t_now - tp->anchor_ms) / 1000.0;
-                apply_displacement(cfg, tp, audio, bright, osd, st,
-                                   cx - tp->anchor_x, cy - tp->anchor_y, dt);
-            }
-            tp->last_x = cx;
-            tp->last_y = cy;
-            tp->last_ms = t_now;
+    int q_pct = ps_quantize_step(st->target_pct, st->last_sent_int,
+                                 step_pct, st->min_pct, st->max_pct, wrap);
+    int delta_sign = (dp > 0.0) ? 1 : (dp < 0.0 ? -1 : 0);
+
+    if (st->target_kind == PS_TARGET_VOL && st->audio) {
+        double dev_pct = ps_scale_to_device(
+            (step_pct > 0.5) ? (double)q_pct : st->target_pct,
+            st->max_pct, st->cfg->audio_scale, 1.8);
+        double min_raw_diff = (st->audio->native_max > 100 && step_pct <= 0.5) ? 0.12 : 0.99;
+        if (force_flush || fabs(dev_pct - st->last_sent_raw) >= min_raw_diff || q_pct != st->last_sent_int) {
+            st->last_sent_raw = dev_pct;
+            st->audio->apply(st->audio, dev_pct, delta_sign);
         }
+        if ((q_pct != st->last_sent_int || force_flush) && st->osd && !st->osd_silent &&
+            (t_now - st->last_osd_ms) >= 22) {
+            st->last_sent_int = q_pct;
+            st->last_osd_ms = t_now;
+            st->osd->show_volume(st->osd, q_pct, st->osd_icon, st->osd_label);
+        } else if (q_pct != st->last_sent_int) {
+            st->last_sent_int = q_pct;
+        }
+    } else if (st->target_kind == PS_TARGET_BRIGHT && st->bright) {
+        double dev_pct = ps_scale_to_device(
+            (step_pct > 0.5) ? (double)q_pct : st->target_pct,
+            st->max_pct, st->cfg->bright_scale, 1.8);
+        int raw_capable = (st->bright->native_max > 100 && !st->bright->handles_native_osd && step_pct <= 0.5);
+
+        if (raw_capable) {
+            if (force_flush || fabs(dev_pct - st->last_sent_raw) >= 0.05) {
+                st->last_sent_raw = dev_pct;
+                st->bright->apply(st->bright, dev_pct);
+            }
+            if ((q_pct != st->last_sent_int || force_flush) && st->osd && !st->osd_silent &&
+                (t_now - st->last_osd_ms) >= 22) {
+                st->last_sent_int = q_pct;
+                st->last_osd_ms = t_now;
+                st->osd->show_brightness(st->osd, q_pct, st->osd_icon, st->osd_label);
+            }
+        } else {
+            long long min_dbus_ms = 1000 / st->cfg->bright_dbus_max_hz;
+            if ((q_pct != st->last_sent_int || force_flush) &&
+                (force_flush || (t_now - st->last_bright_dbus_ms) >= min_dbus_ms)) {
+                st->last_sent_int = q_pct;
+                st->last_sent_raw = (double)q_pct;
+                st->last_bright_dbus_ms = t_now;
+                st->bright->apply(st->bright, (double)q_pct);
+                if (st->osd && !st->osd_silent && !st->bright->handles_native_osd) {
+                    st->osd->show_brightness(st->osd, q_pct, st->osd_icon, st->osd_label);
+                }
+            }
+        }
+    } else if (st->target_kind == PS_TARGET_PIPE || st->target_kind == PS_TARGET_UNIX) {
+        double v01 = (st->max_pct > st->min_pct)
+                     ? (st->target_pct - st->min_pct) / (st->max_pct - st->min_pct)
+                     : 0.0;
+        ps_actions_write_custom_stream(st->target_kind, st->custom_path, v01);
+        st->last_sent_int = q_pct;
     }
 }
 
-static void format_status(char *buf, size_t cap, const PrecislideConfig *cfg,
-                          const InputManager *im, const AudioBackend *audio,
-                          const BrightBackend *bright, const OsdBackend *osd,
-                          const SliderSession *st) {
-    const char *mode_s = (st->mode == PRECISLIDE_TARGET_VOL) ? "vol" :
-                         (st->mode == PRECISLIDE_TARGET_BRIGHT) ? "bright" : "idle";
-    const char *dev_path = (im->count > 0) ? im->devs[0].path : "none";
-    const char *dev_name = (im->count > 0) ? im->devs[0].name : "none";
-    snprintf(buf, cap,
-             "{\"version\":\"%s\",\"mode\":\"%s\",\"touchpads\":%d,"
-             "\"primary_device\":\"%s\",\"primary_name\":\"%s\","
-             "\"audio\":\"%s\",\"brightness\":\"%s\",\"osd\":\"%s\","
-             "\"last_vel\":%.3f,\"socket\":\"%s\"}",
-             PRECISLIDE_VERSION, mode_s, im->count,
-             dev_path, dev_name,
-             audio ? audio->name : "none",
-             bright ? bright->name : "none",
-             osd ? osd->name : "none",
-             st->last_vel, cfg->socket_path);
+static void slider_end(DaemonState *st, int canceled, long long t_now) {
+    if (!st->active) return;
+    if (!canceled) slider_apply_delta(st, 0.0, 0.016, t_now, 1);
+    if (st->rule) {
+        if (canceled && st->rule->on_cancel_cmd[0]) ps_actions_exec_async(st->rule->on_cancel_cmd);
+        else if (!canceled && st->rule->on_end_cmd[0]) ps_actions_exec_async(st->rule->on_end_cmd);
+    }
+    st->active = 0;
+    st->rule = NULL;
+}
+
+static void execute_gesture_output(DaemonState *st, const PsGestureOutput *ev, long long t_now) {
+    const PsGestureRule *r = ev->rule;
+    switch (ev->kind) {
+    case PS_GEV_SLIDER_START:
+        if (r) slider_begin(st, r->target_kind, r->target_str, r, t_now);
+        break;
+    case PS_GEV_SLIDER_DELTA:
+        slider_apply_delta(st, ev->norm_d, ev->dt_sec, t_now, 0);
+        break;
+    case PS_GEV_HOLD_START:
+        if (r && r->hold_key_count > 0) ps_actions_hold_keys(st->actions, r->hold_keys, r->hold_key_count);
+        break;
+    case PS_GEV_HOLD_STEP:
+        if (r) {
+            if (ev->step_dir > 0.0 && r->step_pos_count > 0) {
+                ps_actions_press_combo(st->actions, r->step_pos_keys, r->step_pos_count);
+            } else if (ev->step_dir < 0.0 && r->step_neg_count > 0) {
+                ps_actions_press_combo(st->actions, r->step_neg_keys, r->step_neg_count);
+            }
+        }
+        break;
+    case PS_GEV_REL_SCROLL:
+        if (r) {
+            int vert = (r->direction == PS_DIR_UP_DOWN || r->direction == PS_DIR_UP ||
+                        r->direction == PS_DIR_DOWN || r->target_kind == PS_TARGET_SCROLL_V);
+            int delta = (int)llround(ev->step_dir * 20.0);
+            if (delta != 0) ps_actions_rel_scroll(st->actions, vert, delta);
+        }
+        break;
+    case PS_GEV_TRIGGER:
+        if (r) {
+            if (r->action == PS_ACTION_KEY && r->key_count > 0) {
+                ps_actions_press_combo(st->actions, r->keys, r->key_count);
+            } else if (r->action == PS_ACTION_MPRIS) {
+                ps_actions_mpris(r->target_str);
+            } else if (r->action == PS_ACTION_EXEC) {
+                ps_actions_exec_async(r->target_str);
+            }
+        }
+        break;
+    case PS_GEV_END:
+        ps_actions_release_all_keys(st->actions);
+        slider_end(st, 0, t_now);
+        break;
+    case PS_GEV_NONE:
+        break;
+    }
+}
+
+static int run_benchmark(long frames) {
+    if (frames <= 0) frames = 100000;
+    PrecislideConfig cfg;
+    ps_config_load(&cfg, NULL, 1);
+
+    PsTouchpadDevice tp = {0};
+    snprintf(tp.name, sizeof(tp.name), "BenchPad");
+    tp.min_x = 0; tp.max_x = 3679; tp.res_x = 31;
+    tp.min_y = 0; tp.max_y = 2261; tp.res_y = 31;
+
+    PsGestureEngine ge;
+    ps_gesture_init(&ge, &cfg);
+    PsRuntimeContext ctx = {0};
+    PsGestureOutput out[8];
+
+    uint64_t *lat_ns = calloc((size_t)frames, sizeof(uint64_t));
+    if (!lat_ns) return 1;
+
+    uint64_t sum_ns = 0, max_ns = 0;
+    long long t_ms = 1000;
+    for (long i = 0; i < frames; i++) {
+        double phase = (double)(i % 200) / 200.0;
+        PsInputFrame fr = {
+            .kind = PS_INPUT_EV_FRAME,
+            .dev_index = 0,
+            .finger_count = 4,
+            .active_slots = 4,
+            .cx_mm = 50.0,
+            .cy_mm = 60.0 - 40.0 * phase,
+            .pad_w_mm = 118.0,
+            .pad_h_mm = 73.0,
+            .timestamp_ms = t_ms + (i * 7)
+        };
+        uint64_t t0 = ps_now_ns();
+        ps_gesture_feed_frame(&ge, &cfg, &tp, &fr, &ctx, out, 8);
+        uint64_t dt = ps_now_ns() - t0;
+        lat_ns[i] = dt;
+        sum_ns += dt;
+        if (dt > max_ns) max_ns = dt;
+    }
+
+    /* Quick p99 histogram */
+    long idx_99 = (frames * 99) / 100;
+    uint64_t p99 = max_ns;
+    /* Partial scan/sort-free bucket over microseconds up to 2000us */
+    long hist[2001] = {0};
+    for (long i = 0; i < frames; i++) {
+        long us = (long)(lat_ns[i] / 1000ULL);
+        if (us > 2000) us = 2000;
+        hist[us]++;
+    }
+    long cum = 0;
+    for (int us = 0; us <= 2000; us++) {
+        cum += hist[us];
+        if (cum >= idx_99) {
+            p99 = (uint64_t)us * 1000ULL;
+            break;
+        }
+    }
+
+    double avg_us = ((double)sum_ns / (double)frames) / 1000.0;
+    double p99_us = (double)p99 / 1000.0;
+    double max_us = (double)max_ns / 1000.0;
+    printf("precislide bench (%ld frames): avg=%.2f us, p99=%.2f us, max=%.2f us (gate p99 < 500 us: %s)\n",
+           frames, avg_us, p99_us, max_us, p99_us < 500.0 ? "PASS" : "FAIL");
+    free(lat_ns);
+    return p99_us < 500.0 ? 0 : 1;
+}
+
+static int run_doctor(const PrecislideConfig *cfg) {
+    char peers[256] = "";
+    int peer_cnt = ps_ctx_detect_competing_daemons(peers, sizeof(peers));
+
+    PsInputManager im;
+    int tp_ok = (ps_input_init(&im, cfg) == 0);
+    int uinput_ok = (access("/dev/uinput", W_OK) == 0);
+    PsAudioBackend *audio = ps_audio_select(cfg);
+    PsBrightBackend *bright = ps_bright_select(cfg);
+    PsOsdBackend *osd = ps_osd_select(cfg);
+
+    char val_report[1024] = "";
+    int warns = 0;
+    int vrc = ps_config_validate(cfg, val_report, sizeof(val_report), &warns);
+
+    printf("precislide v%s doctor:\n", PRECISLIDE_VERSION);
+    printf("  [input]      touchpads=%d (%s)\n", im.count, tp_ok ? "ok" : "MISSING permissions or device");
+    printf("  [uinput]     /dev/uinput write=%s\n", uinput_ok ? "ok" : "DENIED (install 90-precislide.rules)");
+    printf("  [backends]   audio=%s bright=%s osd=%s\n", audio->name, bright->name, osd->name);
+    printf("  [peers]      competing_daemons=%d (%s)\n", peer_cnt, peer_cnt > 0 ? peers : "none");
+    printf("  [config]     rules=%d errors=%s warnings=%d\n", cfg->gesture_count, vrc == 0 ? "0" : "YES", warns);
+    if (val_report[0]) printf("%s", val_report);
+
+    audio->destroy(audio);
+    bright->destroy(bright);
+    osd->destroy(osd);
+    ps_input_destroy(&im);
+    return (tp_ok && vrc == 0) ? 0 : 1;
 }
 
 int main(int argc, char **argv) {
     const char *cfg_path = NULL;
     const char *cli_dev = NULL;
     const char *cli_sock = NULL;
-    int list_only = 0;
-    int probe_only = 0;
+    int list_only = 0, probe_only = 0, validate_only = 0, doctor_only = 0, monitor_only = 0;
+    long bench_frames = 0;
 
     for (int i = 1; i < argc; i++) {
-        if ((strcmp(argv[i], "-c") == 0 || strcmp(argv[i], "--config") == 0) && i + 1 < argc) {
-            cfg_path = argv[++i];
-        } else if ((strcmp(argv[i], "-d") == 0 || strcmp(argv[i], "--device") == 0) && i + 1 < argc) {
-            cli_dev = argv[++i];
-        } else if ((strcmp(argv[i], "-s") == 0 || strcmp(argv[i], "--socket") == 0) && i + 1 < argc) {
-            cli_sock = argv[++i];
-        } else if (strcmp(argv[i], "--list-devices") == 0) {
-            list_only = 1;
-        } else if (strcmp(argv[i], "--probe") == 0) {
-            probe_only = 1;
+        if ((strcmp(argv[i], "-c") == 0 || strcmp(argv[i], "--config") == 0) && i + 1 < argc) cfg_path = argv[++i];
+        else if ((strcmp(argv[i], "-d") == 0 || strcmp(argv[i], "--device") == 0) && i + 1 < argc) cli_dev = argv[++i];
+        else if ((strcmp(argv[i], "-s") == 0 || strcmp(argv[i], "--socket") == 0) && i + 1 < argc) cli_sock = argv[++i];
+        else if (strcmp(argv[i], "--list-devices") == 0) list_only = 1;
+        else if (strcmp(argv[i], "--probe") == 0) probe_only = 1;
+        else if (strcmp(argv[i], "--validate") == 0) validate_only = 1;
+        else if (strcmp(argv[i], "--doctor") == 0) doctor_only = 1;
+        else if (strcmp(argv[i], "--monitor") == 0) monitor_only = 1;
+        else if (strcmp(argv[i], "--bench") == 0) {
+            bench_frames = (i + 1 < argc && argv[i + 1][0] != '-') ? strtol(argv[++i], NULL, 10) : 100000;
         } else if (strcmp(argv[i], "-v") == 0 || strcmp(argv[i], "--version") == 0) {
             printf("precislided %s\n", PRECISLIDE_VERSION);
             return 0;
@@ -198,43 +433,58 @@ int main(int argc, char **argv) {
             return 0;
         } else {
             fprintf(stderr, "Unknown option: %s\n", argv[i]);
-            print_usage(argv[0]);
             return 1;
         }
     }
 
-    if (list_only) {
-        return input_manager_list_devices(cli_dev) >= 0 ? 0 : 1;
-    }
+    if (list_only) return ps_input_list_devices(cli_dev) >= 0 ? 0 : 1;
+    if (bench_frames > 0) return run_benchmark(bench_frames);
 
     PrecislideConfig cfg;
-    if (config_load(&cfg, cfg_path) != 0) return 1;
+    if (ps_config_load(&cfg, cfg_path, 1) != 0) return 1;
     if (cli_dev) snprintf(cfg.device, sizeof(cfg.device), "%s", cli_dev);
     if (cli_sock) snprintf(cfg.socket_path, sizeof(cfg.socket_path), "%s", cli_sock);
-    precislide_log_set_level(cfg.log_level);
+    ps_log_set_level(cfg.log_level);
+
+    if (validate_only) {
+        char rep[1024] = "";
+        int warns = 0;
+        int rc = ps_config_validate(&cfg, rep, sizeof(rep), &warns);
+        printf("Validation: %s (%d warnings, %d rules)\n%s",
+               rc == 0 ? "PASS" : "FAIL", warns, cfg.gesture_count, rep);
+        return rc == 0 ? 0 : 1;
+    }
+
+    if (doctor_only) return run_doctor(&cfg);
 
     if (probe_only) {
-        InputManager im;
-        int input_ok = input_manager_init(&im, cfg.device);
-        AudioBackend *audio = audio_select_backend(&cfg);
-        BrightBackend *bright = bright_select_backend(&cfg);
-        OsdBackend *osd = osd_select_backend(&cfg);
+        PsInputManager im;
+        int input_ok = ps_input_init(&im, &cfg);
+        PsAudioBackend *audio = ps_audio_select(&cfg);
+        PsBrightBackend *bright = ps_bright_select(&cfg);
+        PsOsdBackend *osd = ps_osd_select(&cfg);
         printf("precislide v%s probe:\n", PRECISLIDE_VERSION);
         printf("  touchpads  : %d (%s)\n", im.count, input_ok == 0 ? "ok" : "none accessible");
         for (int i = 0; i < im.count; i++) {
-            printf("    [%d] %s (%s) res=(%d,%d)/mm\n",
-                   i, im.devs[i].path, im.devs[i].name, im.devs[i].res_x, im.devs[i].res_y);
+            printf("    [%d] %s (%s) res=(%d,%d)/mm semi_mt=%d type_a=%d\n",
+                   i, im.devs[i].path, im.devs[i].name, im.devs[i].res_x, im.devs[i].res_y,
+                   im.devs[i].is_semi_mt, im.devs[i].is_type_a);
         }
-        printf("  audio      : %s\n", audio ? audio->name : "none");
-        printf("  brightness : %s\n", bright ? bright->name : "none");
-        printf("  osd        : %s\n", osd ? osd->name : "none");
+        printf("  uinput     : %s\n", access("/dev/uinput", W_OK) == 0 ? "writable" : "no-write");
+        printf("  audio      : %s\n", audio->name);
+        printf("  brightness : %s\n", bright->name);
+        printf("  osd        : %s\n", osd->name);
         printf("  socket     : %s\n", cfg.socket_path);
-        if (audio) audio->destroy(audio);
-        if (bright) bright->destroy(bright);
-        if (osd) osd->destroy(osd);
-        input_manager_destroy(&im);
+        audio->destroy(audio);
+        bright->destroy(bright);
+        osd->destroy(osd);
+        ps_input_destroy(&im);
         return 0;
     }
+
+    struct sigaction sa_ign = {0};
+    sa_ign.sa_handler = SIG_IGN;
+    sigaction(SIGPIPE, &sa_ign, NULL);
 
     struct sigaction sa = {0};
     sa.sa_handler = handle_sig;
@@ -242,147 +492,271 @@ int main(int argc, char **argv) {
     sigaction(SIGTERM, &sa, NULL);
     sigaction(SIGHUP, &sa, NULL);
 
-    int sfd = ipc_server_open(cfg.socket_path);
-    if (sfd < 0) return 1;
+    int lock_fd = -1;
+    int sfd = -1;
+    if (!monitor_only) {
+        lock_fd = ps_ipc_acquire_lock(cfg.lock_path);
+        if (lock_fd < 0) return 1;
+        sfd = ps_ipc_server_open(cfg.socket_path);
+        if (sfd < 0) {
+            ps_ipc_release_lock(lock_fd, cfg.lock_path);
+            return 1;
+        }
+    }
 
-    InputManager im;
-    if (input_manager_init(&im, cfg.device) != 0) {
+    PsInputManager im;
+    if (ps_input_init(&im, &cfg) != 0) {
         PS_WARN("No accessible touchpad found yet; watching /dev/input for hotplug");
     }
 
-    AudioBackend *audio = audio_select_backend(&cfg);
-    BrightBackend *bright = bright_select_backend(&cfg);
-    OsdBackend *osd = osd_select_backend(&cfg);
+    PsOperationMode eff_mode = cfg.mode;
+    if (eff_mode == PS_MODE_AUTO) {
+        char peers[256] = "";
+        int pc = ps_ctx_detect_competing_daemons(peers, sizeof(peers));
+        eff_mode = (pc > 0) ? PS_MODE_HYBRID : PS_MODE_STANDALONE;
+        PS_INFO("Mode=auto resolved to %s (peers=%s)",
+                eff_mode == PS_MODE_HYBRID ? "hybrid" : "standalone", pc > 0 ? peers : "none");
+    }
 
-    SliderSession st = {0};
-    st.active_dev = -1;
-    st.last_sent_pct = -1;
+    DaemonState st = {0};
+    st.cfg = &cfg;
+    PsActionDispatcher actions = {0};
+    if (!monitor_only) {
+        ps_actions_init(&actions);
+        st.audio = ps_audio_select(&cfg);
+        st.bright = ps_bright_select(&cfg);
+        st.osd = ps_osd_select(&cfg);
+        st.worker = ps_worker_create(async_worker_cb, &st);
+    }
+    st.actions = &actions;
 
-    PS_INFO("precislided v%s ready on %s", PRECISLIDE_VERSION, cfg.socket_path);
+    PsGestureEngine ge;
+    ps_gesture_init(&ge, &cfg);
+    ps_filter_init(&st.ipc_filter, cfg.filter_mode, cfg.min_cutoff_hz, cfg.beta);
+
+    PsRuntimeContext rctx = {0};
+    long long last_lock_check_ms = 0;
+
+    PS_INFO("precislided v%s ready (%s)", PRECISLIDE_VERSION,
+            monitor_only ? "dry-run monitor" : cfg.socket_path);
 
     while (g_running) {
         if (g_reload) {
             g_reload = 0;
-            PS_INFO("Reloading configuration...");
-            if (audio) audio->destroy(audio);
-            if (bright) bright->destroy(bright);
-            if (osd) osd->destroy(osd);
-            if (config_load(&cfg, cfg_path) == 0) {
-                if (cli_dev) snprintf(cfg.device, sizeof(cfg.device), "%s", cli_dev);
-                if (cli_sock) snprintf(cfg.socket_path, sizeof(cfg.socket_path), "%s", cli_sock);
-                precislide_log_set_level(cfg.log_level);
+            PrecislideConfig next_cfg;
+            char rep[512] = "";
+            int warns = 0;
+            if (ps_config_load(&next_cfg, cfg_path, 1) == 0 &&
+                ps_config_validate(&next_cfg, rep, sizeof(rep), &warns) == 0) {
+                if (cli_dev) snprintf(next_cfg.device, sizeof(next_cfg.device), "%s", cli_dev);
+                if (cli_sock) snprintf(next_cfg.socket_path, sizeof(next_cfg.socket_path), "%s", cli_sock);
+                ps_actions_release_all_keys(&actions);
+                slider_end(&st, 1, ps_now_ms());
+                ps_gesture_reset(&ge, &next_cfg);
+                if (st.audio) st.audio->destroy(st.audio);
+                if (st.bright) st.bright->destroy(st.bright);
+                if (st.osd) st.osd->destroy(st.osd);
+                cfg = next_cfg;
+                ps_log_set_level(cfg.log_level);
+                for (int i = 0; i < im.count; i++) ps_input_apply_device_config(&im.devs[i], &cfg);
+                st.audio = ps_audio_select(&cfg);
+                st.bright = ps_bright_select(&cfg);
+                st.osd = ps_osd_select(&cfg);
+                PS_INFO("Transactional reload succeeded");
+            } else {
+                PS_ERR("Reload aborted; invalid config preserved active state:\n%s", rep);
             }
-            audio = audio_select_backend(&cfg);
-            bright = bright_select_backend(&cfg);
-            osd = osd_select_backend(&cfg);
         }
 
-        struct pollfd pfds[2 + PS_MAX_TOUCHPADS];
+        struct pollfd pfds[2 + (PRECISLIDE_MAX_TOUCHPADS * 2)];
         int nfds = 0;
-        int ipc_idx = nfds;
-        pfds[nfds++] = (struct pollfd){.fd = sfd, .events = POLLIN};
-
+        int ipc_idx = -1;
+        if (sfd >= 0) {
+            ipc_idx = nfds;
+            pfds[nfds++] = (struct pollfd){.fd = sfd, .events = POLLIN};
+        }
         int inotify_idx = -1;
         if (im.inotify_fd >= 0) {
             inotify_idx = nfds;
             pfds[nfds++] = (struct pollfd){.fd = im.inotify_fd, .events = POLLIN};
         }
-
-        int dev_start = nfds;
+        int tp_start = nfds;
         for (int i = 0; i < im.count; i++) {
             pfds[nfds++] = (struct pollfd){.fd = im.devs[i].fd, .events = POLLIN};
         }
+        int kbd_start = nfds;
+        for (int i = 0; i < im.kbd_count; i++) {
+            pfds[nfds++] = (struct pollfd){.fd = im.kbds[i].fd, .events = POLLIN};
+        }
 
-        int timeout_ms = (st.mode != PRECISLIDE_TARGET_NONE) ? 150 : -1;
+        int need_timer = (ge.state != PS_GSTATE_IDLE && ge.state != PS_GSTATE_LOCKOUT) ||
+                         ge.waiting_multitap || st.active;
+        int timeout_ms = need_timer ? 25 : -1;
         int rc = poll(pfds, (nfds_t)nfds, timeout_ms);
         if (rc < 0) {
             if (errno == EINTR) continue;
             break;
         }
 
-        long long t_now = precislide_now_ms();
-        if (st.mode != PRECISLIDE_TARGET_NONE) {
-            int expired_total = (t_now - st.mode_start_ms) > cfg.max_gesture_ms;
-            int expired_idle = 0;
-            if (st.active_dev >= 0 && st.active_dev < im.count) {
-                long long last_ms = im.devs[st.active_dev].last_ms;
-                expired_idle = (last_ms > 0) && ((t_now - last_ms) > cfg.idle_timeout_ms);
-            }
-            if (expired_total || expired_idle) {
-                st.mode = PRECISLIDE_TARGET_NONE;
-                st.active_dev = -1;
-            }
+        long long t_now = ps_now_ms();
+        if (cfg.ignore_when_locked && !monitor_only && (t_now - last_lock_check_ms) > 1000) {
+            last_lock_check_ms = t_now;
+            rctx.session_locked = ps_ctx_is_session_locked();
         }
+        rctx.mod_mask = im.mod_mask;
+        rctx.last_typing_ms = im.last_typing_ms;
 
-        if (pfds[ipc_idx].revents & POLLIN) {
-            IpcCommand cmd;
-            while (ipc_server_recv(sfd, &cmd) == 0) {
-                if (cmd.type == IPC_CMD_START) {
-                    start_session(&cfg, &im, audio, bright, osd, &st, &cmd, t_now);
-                } else if (cmd.type == IPC_CMD_STOP) {
-                    st.mode = PRECISLIDE_TARGET_NONE;
-                    st.active_dev = -1;
-                } else if (cmd.type == IPC_CMD_RELOAD) {
+        if (ipc_idx >= 0 && (pfds[ipc_idx].revents & POLLIN)) {
+            PsIpcCommand cmd;
+            while (ps_ipc_server_recv(sfd, &cmd) == 0) {
+                if (cmd.type == PS_IPC_START) {
+                    if (slider_begin(&st, cmd.target, NULL, NULL, t_now) == 0) {
+                        ge.ipc_override_active = 1;
+                        st.ipc_dir_sign = (cmd.dir_override != 0) ? cmd.dir_override : 1;
+                        if (cmd.target == PS_TARGET_VOL && cfg.invert_vol) st.ipc_dir_sign *= -1;
+                        if (cmd.target == PS_TARGET_BRIGHT && cfg.invert_bright) st.ipc_dir_sign *= -1;
+                        st.ipc_start_ms = t_now;
+                        st.ipc_last_ms = t_now;
+                        st.ipc_dev = -1;
+                        for (int i = 0; i < im.count; i++) {
+                            if (im.devs[i].quad_down || im.devs[i].tool_fingers > 0) {
+                                st.ipc_dev = i;
+                                double cx = 0.0, cy = 0.0;
+                                ps_input_compute_geometry(&im.devs[i], &cx, &cy, NULL, NULL, NULL, NULL, NULL);
+                                ps_filter_reset(&st.ipc_filter, cx, cy, t_now);
+                                st.ipc_prev_x = cx;
+                                st.ipc_prev_y = cy;
+                                break;
+                            }
+                        }
+                    }
+                } else if (cmd.type == PS_IPC_STOP) {
+                    ge.ipc_override_active = 0;
+                    slider_end(&st, 0, t_now);
+                } else if (cmd.type == PS_IPC_RELOAD) {
                     g_reload = 1;
-                    ipc_server_reply(sfd, &cmd, "reloading\n");
-                } else if (cmd.type == IPC_CMD_PING) {
-                    ipc_server_reply(sfd, &cmd, "pong\n");
-                } else if (cmd.type == IPC_CMD_STATUS) {
+                    ps_ipc_server_reply(sfd, &cmd, "reloading\n");
+                } else if (cmd.type == PS_IPC_PING) {
+                    ps_ipc_server_reply(sfd, &cmd, "pong\n");
+                } else if (cmd.type == PS_IPC_EXPLAIN) {
+                    ps_ipc_server_reply(sfd, &cmd, ge.last_explain[0] ? ge.last_explain : "none");
+                } else if (cmd.type == PS_IPC_PROFILE) {
+                    snprintf(cfg.active_profile, sizeof(cfg.active_profile), "%s", cmd.arg);
+                    ps_ipc_server_reply(sfd, &cmd, "ok\n");
+                } else if (cmd.type == PS_IPC_STATUS) {
                     char status[768];
-                    format_status(status, sizeof(status), &cfg, &im, audio, bright, osd, &st);
-                    ipc_server_reply(sfd, &cmd, status);
+                    snprintf(status, sizeof(status),
+                             "{\"version\":\"%s\",\"mode\":\"%s\",\"profile\":\"%s\","
+                             "\"touchpads\":%d,\"audio\":\"%s\",\"brightness\":\"%s\","
+                             "\"osd\":\"%s\",\"uinput\":%d,\"last_vel\":%.3f}",
+                             PRECISLIDE_VERSION,
+                             eff_mode == PS_MODE_HYBRID ? "hybrid" :
+                             eff_mode == PS_MODE_IPC_ONLY ? "ipc_only" : "standalone",
+                             cfg.active_profile[0] ? cfg.active_profile : "default",
+                             im.count,
+                             st.audio ? st.audio->name : "none",
+                             st.bright ? st.bright->name : "none",
+                             st.osd ? st.osd->name : "none",
+                             actions.uinput_ready, st.last_vel);
+                    ps_ipc_server_reply(sfd, &cmd, status);
                 }
             }
         }
 
         if (inotify_idx >= 0 && (pfds[inotify_idx].revents & POLLIN)) {
-            input_manager_handle_inotify(&im);
+            ps_input_handle_inotify(&im, &cfg);
         }
 
-        int dev_count_snapshot = im.count;
-        for (int i = 0; i < dev_count_snapshot; i++) {
-            int pfd_i = dev_start + i;
-            if (!(pfds[pfd_i].revents & (POLLIN | POLLERR | POLLHUP))) continue;
+        int kbd_cnt = im.kbd_count;
+        for (int i = 0; i < kbd_cnt; i++) {
+            if (pfds[kbd_start + i].revents & (POLLIN | POLLERR | POLLHUP)) {
+                ps_input_read_keyboard(&im, i);
+                if (im.kbd_count < kbd_cnt) break;
+            }
+        }
 
-            InputDispatchEvent events[64];
-            int n_ev = input_device_read(&im, i, events, 64);
-            for (int e = 0; e < n_ev; e++) {
-                const InputDispatchEvent *ev = &events[e];
-                if (ev->kind == INPUT_EV_QUAD_LIFT) {
-                    if (st.active_dev == ev->dev_index && st.mode != PRECISLIDE_TARGET_NONE) {
-                        st.mode = PRECISLIDE_TARGET_NONE;
-                        st.active_dev = -1;
-                    }
-                } else if (ev->kind == INPUT_EV_FRAME && st.mode != PRECISLIDE_TARGET_NONE) {
-                    if (st.active_dev < 0) st.active_dev = ev->dev_index;
-                    if (ev->dev_index == st.active_dev && ev->dev_index < im.count) {
-                        TouchpadDevice *tp = &im.devs[ev->dev_index];
-                        if (tp->last_ms > 0) {
-                            double dt = (double)(ev->timestamp_ms - tp->last_ms) / 1000.0;
-                            apply_displacement(&cfg, tp, audio, bright, osd, &st,
-                                               ev->cx - tp->last_x, ev->cy - tp->last_y, dt);
+        int tp_cnt = im.count;
+        for (int i = 0; i < tp_cnt; i++) {
+            if (!(pfds[tp_start + i].revents & (POLLIN | POLLERR | POLLHUP))) continue;
+
+            PsInputFrame frames[64];
+            int nf = ps_input_read_touchpad(&im, i, frames, 64);
+            for (int f = 0; f < nf; f++) {
+                const PsInputFrame *fr = &frames[f];
+                if (ge.ipc_override_active) {
+                    if (fr->kind == PS_INPUT_EV_DROP_RESET || fr->kind == PS_INPUT_EV_TOOL_LIFT) {
+                        ge.ipc_override_active = 0;
+                        slider_end(&st, fr->kind == PS_INPUT_EV_DROP_RESET, t_now);
+                    } else if (fr->kind == PS_INPUT_EV_FRAME && (st.ipc_dev < 0 || st.ipc_dev == fr->dev_index)) {
+                        if (st.ipc_dev < 0) {
+                            st.ipc_dev = fr->dev_index;
+                            ps_filter_reset(&st.ipc_filter, fr->cx_mm, fr->cy_mm, fr->timestamp_ms);
+                            st.ipc_prev_x = fr->cx_mm;
+                            st.ipc_prev_y = fr->cy_mm;
                         }
-                        tp->last_x = ev->cx;
-                        tp->last_y = ev->cy;
-                        tp->last_ms = ev->timestamp_ms;
+                        double fx = 0.0, fy = 0.0, dt = 0.008;
+                        ps_filter_step(&st.ipc_filter, fr->cx_mm, fr->cy_mm, fr->timestamp_ms, &fx, &fy, &dt);
+                        double d_mm = (st.target_kind == PS_TARGET_VOL) ? -(fy - st.ipc_prev_y) : (fx - st.ipc_prev_x);
+                        st.ipc_prev_x = fx;
+                        st.ipc_prev_y = fy;
+                        st.ipc_last_ms = fr->timestamp_ms;
+                        d_mm *= (double)st.ipc_dir_sign;
+                        double span_mm = (cfg.curve.ref_span_mm > 1.0) ? cfg.curve.ref_span_mm : 75.0;
+                        double nd = d_mm / span_mm;
+                        if (fabs(nd) > cfg.min_step_norm) slider_apply_delta(&st, nd, dt, fr->timestamp_ms, 0);
+                    }
+                    continue;
+                }
+
+                if (eff_mode == PS_MODE_IPC_ONLY) continue;
+
+                PsGestureOutput gout[8];
+                int ng = ps_gesture_feed_frame(&ge, &cfg, &im.devs[i], fr, &rctx, gout, 8);
+                for (int g = 0; g < ng; g++) {
+                    if (monitor_only) {
+                        printf("[monitor] kind=%d rule=%s\n",
+                               (int)gout[g].kind,
+                               gout[g].rule ? gout[g].rule->id : "none");
+                    } else {
+                        execute_gesture_output(&st, &gout[g], fr->timestamp_ms);
                     }
                 }
             }
-            if (im.count < dev_count_snapshot) {
-                if (st.active_dev == i) {
-                    st.mode = PRECISLIDE_TARGET_NONE;
-                    st.active_dev = -1;
-                }
-                break; /* device array shifted on disconnect; next poll refreshes */
+            if (im.count < tp_cnt) {
+                ps_actions_release_all_keys(&actions);
+                slider_end(&st, 1, t_now);
+                ps_gesture_reset(&ge, &cfg);
+                break;
+            }
+        }
+
+        if (ge.ipc_override_active &&
+            ((t_now - st.ipc_start_ms) > cfg.max_gesture_ms ||
+             (st.ipc_last_ms > 0 && (t_now - st.ipc_last_ms) > cfg.idle_timeout_ms))) {
+            ge.ipc_override_active = 0;
+            slider_end(&st, 0, t_now);
+        }
+
+        if (!ge.ipc_override_active && eff_mode != PS_MODE_IPC_ONLY &&
+            ge.active_dev >= 0 && ge.active_dev < im.count) {
+            PsGestureOutput gout[4];
+            int ng = ps_gesture_tick(&ge, &cfg, &im.devs[ge.active_dev], &rctx, t_now, gout, 4);
+            for (int g = 0; g < ng; g++) {
+                if (!monitor_only) execute_gesture_output(&st, &gout[g], t_now);
             }
         }
     }
 
     PS_INFO("Shutting down precislided");
-    if (audio) audio->destroy(audio);
-    if (bright) bright->destroy(bright);
-    if (osd) osd->destroy(osd);
-    input_manager_destroy(&im);
-    ipc_server_close(sfd, cfg.socket_path);
+    if (!monitor_only) {
+        ps_actions_destroy(&actions);
+        if (st.worker) ps_worker_destroy(st.worker);
+        if (st.audio) st.audio->destroy(st.audio);
+        if (st.bright) st.bright->destroy(st.bright);
+        if (st.osd) st.osd->destroy(st.osd);
+    }
+    ps_input_destroy(&im);
+    ps_ipc_server_close(sfd, monitor_only ? NULL : cfg.socket_path);
+    ps_ipc_release_lock(lock_fd, monitor_only ? NULL : cfg.lock_path);
     return 0;
 }

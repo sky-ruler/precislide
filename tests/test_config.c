@@ -1,57 +1,102 @@
-#include "config.h"
+#include "precislide/config.h"
 
 #include <assert.h>
+#include <linux/input-event-codes.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
 
 int main(void) {
-    const char *tmp = "/tmp/precislide-test-config.toml";
+    const char *tmp = "/tmp/precislide-test-v03.toml";
     FILE *fp = fopen(tmp, "w");
     assert(fp != NULL);
     fprintf(fp,
-            "# Test configuration\n"
+            "# v0.3 Test configuration\n"
             "[general]\n"
-            "device = \"ELAN06FA\"\n"
-            "idle_timeout_ms = 5\n"      /* should clamp to 50 */
-            "max_volume_pct = 999\n"     /* should clamp to 150 */
-            "invert_vol = true # comment\n"
+            "mode = \"standalone\"\n"
+            "settle_window_ms = 25\n"
+            "allow_two_finger = false\n"
+            "allow_cursor_passthrough = false\n"
+            "idle_timeout_ms = 5\n"
+            "max_volume_pct = 999\n"
             "log_level = \"debug\"\n"
             "\n"
-            "[curve]\n"
-            "mode = \"mm\"\n"
-            "ref_span_mm = 80.0\n"
-            "v_low = 0.25\n"
-            "v_high = 2.50\n"
-            "gain_min = 0.55\n"
-            "gain_max = 3.60\n"
+            "[smoothness]\n"
+            "filter = \"one_euro\"\n"
+            "min_cutoff_hz = 4.0\n"
+            "beta = 0.10\n"
+            "audio_scale = \"perceptual\"\n"
+            "unmute_on = \"up_only\"\n"
+            "min_brightness_pct = 2\n"
             "\n"
-            "[backends]\n"
-            "audio = \"alsa\"\n"
-            "brightness = \"logind\"\n"
-            "osd = \"notify\"\n"
-            "backlight_device = \"intel_backlight\"\n");
+            "[curve]\n"
+            "curve_type = \"piecewise\"\n"
+            "curve_points = [[0.2, 0.5], [1.0, 1.5], [2.0, 3.2]]\n"
+            "\n"
+            "[device.\"Magic Trackpad\"]\n"
+            "angle_offset_deg = -7.5\n"
+            "invert_x = true\n"
+            "\n"
+            "[[gesture]]\n"
+            "id = \"browser_zoom\"\n"
+            "priority = 10\n"
+            "type = \"swipe\"\n"
+            "fingers = 3\n"
+            "direction = \"up_down\"\n"
+            "zone = \"right_edge\"\n"
+            "when = { app = \"firefox|chromium\", modifiers = [\"LEFTCTRL\"], power = \"battery\", lid_closed = true }\n"
+            "action = \"slider\"\n"
+            "target = \"pipe:/tmp/ps-test.fifo\"\n"
+            "step_pct = 5\n"
+            "osd_silent = true\n"
+            "\n"
+            "[[gesture]]\n"
+            "id = \"two_finger_warn\"\n"
+            "type = \"rotate\"\n"
+            "fingers = 2\n"
+            "direction = \"cw_ccw\"\n"
+            "action = \"rel_scroll\"\n"
+            "target = \"wheel_hi_res\"\n");
     fclose(fp);
 
     PrecislideConfig cfg;
-    int rc = config_load(&cfg, tmp);
+    int rc = ps_config_load(&cfg, tmp, 0);
     unlink(tmp);
     assert(rc == 0);
 
-    assert(strcmp(cfg.device, "ELAN06FA") == 0);
+    assert(cfg.mode == PS_MODE_STANDALONE);
+    assert(cfg.settle_window_ms == 25);
     assert(cfg.idle_timeout_ms == 50);
     assert(cfg.max_volume_pct == 150);
-    assert(cfg.invert_vol == 1);
-    assert(cfg.log_level == PRECISLIDE_LOG_DEBUG);
-    assert(cfg.curve.units_mode == CURVE_UNITS_MM);
-    assert(fabs(cfg.curve.ref_span_mm - 80.0) < 1e-6);
-    assert(fabs(cfg.curve.gain_min - 0.55) < 1e-6);
-    assert(fabs(cfg.curve.gain_max - 3.60) < 1e-6);
-    assert(strcmp(cfg.audio_backend, "alsa") == 0);
-    assert(strcmp(cfg.bright_backend, "logind") == 0);
-    assert(strcmp(cfg.osd_backend, "notify") == 0);
-    assert(strcmp(cfg.backlight_device, "intel_backlight") == 0);
+    assert(cfg.min_brightness_pct == 2);
+    assert(cfg.curve.shape == CURVE_TYPE_PIECEWISE && cfg.curve.point_count == 3);
+    assert(cfg.device_rule_count == 1);
+    assert(fabs(cfg.device_rules[0].angle_offset_deg - (-7.5)) < 1e-6);
+
+    assert(cfg.gesture_count == 2);
+    const PsGestureRule *g0 = &cfg.gestures[0];
+    assert(strcmp(g0->id, "browser_zoom") == 0);
+    assert(g0->priority == 10 && g0->fingers == 3 && g0->zone == PS_ZONE_RIGHT_EDGE);
+    assert(strcmp(g0->app_pattern, "firefox|chromium") == 0);
+    assert(g0->modifier_count == 1 && g0->modifiers[0] == KEY_LEFTCTRL);
+    assert(g0->power_mode == 2 && g0->lid_mode == 2);
+    assert(g0->target_kind == PS_TARGET_PIPE && strcmp(g0->target_str, "/tmp/ps-test.fifo") == 0);
+    assert(g0->osd_silent == 1);
+
+    char rep[512] = "";
+    int warns = 0;
+    assert(ps_config_validate(&cfg, rep, sizeof(rep), &warns) == 0);
+    assert(warns >= 1); /* 2-finger rule without allow_two_finger produces clear warning */
+
+    /* Fuzz/malformed TOML resilience check */
+    const char *bad = "/tmp/precislide-malformed.toml";
+    fp = fopen(bad, "w");
+    assert(fp != NULL);
+    fprintf(fp, "[[[[unterminated\nkey_without_eq\nwhen = {{{broken\ncurve_points = [[nan,]]\n");
+    fclose(fp);
+    assert(ps_config_load(&cfg, bad, 1) == 0);
+    unlink(bad);
 
     printf("test_config: all assertions passed\n");
     return 0;

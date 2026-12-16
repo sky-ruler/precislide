@@ -1,11 +1,11 @@
-#include "backends.h"
+#include "precislide/backends.h"
 
 #ifdef PRECISLIDE_HAVE_DBUS
 static const char *KDE_OSD_DEST  = "org.kde.plasmashell";
 static const char *KDE_OSD_PATH  = "/org/kde/osdService";
 static const char *KDE_OSD_IFACE = "org.kde.osdService";
 
-static int kde_osd_init(OsdBackend *self, const PrecislideConfig *cfg) {
+static int kde_osd_init(PsOsdBackend *self, const PrecislideConfig *cfg) {
     (void)self;
     (void)cfg;
     DBusConnection *conn = ps_dbus_get_bus(DBUS_BUS_SESSION);
@@ -25,21 +25,25 @@ static void kde_osd_send(const char *method, int pct) {
     dbus_message_unref(msg);
 }
 
-static void kde_osd_vol(OsdBackend *self, int pct) {
+static void kde_osd_vol(PsOsdBackend *self, int pct, const char *icon, const char *label) {
     (void)self;
+    (void)icon;
+    (void)label;
     kde_osd_send("volumeChanged", pct);
 }
 
-static void kde_osd_bright(OsdBackend *self, int pct) {
+static void kde_osd_bright(PsOsdBackend *self, int pct, const char *icon, const char *label) {
     (void)self;
+    (void)icon;
+    (void)label;
     kde_osd_send("brightnessChanged", pct);
 }
 
-static void kde_osd_destroy(OsdBackend *self) {
+static void kde_osd_destroy(PsOsdBackend *self) {
     (void)self;
 }
 
-OsdBackend ps_osd_kde = {
+PsOsdBackend ps_osd_kde = {
     .name = "kde",
     .init = kde_osd_init,
     .show_volume = kde_osd_vol,

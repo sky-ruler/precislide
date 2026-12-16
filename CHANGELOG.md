@@ -7,16 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Planned (`v0.3.0`)
-- Adaptive One-Euro (`1€`) smoothing, native device-resolution fractional dispatch, and perceptual audio/display curves
-- Standalone multi-finger gesture classifier (`1–5` fingers, taps/holds/clicks/swipes/pinches/rotation, pad edge/corner zones, `angle_offset_deg`)
-- Universal `/dev/uinput` key/`key_hold`/`rel_scroll`, native `MPRIS2`, async coalesce worker (`eventfd`), and `[[gesture]]` TOML customization (`tomlc99`)
-- Native `libpipewire-0.3` audio, `libudev` hotplug + DWT, `SwayOSD`/`Wob` OSD, Meson build system, and 5-stage trace-replay CI gates
+### Planned (`v0.3.1` / `v0.4.0`)
+- Native `libpipewire-0.3` backend (alongside existing PipeWire-Pulse / PulseAudio + ALSA)
+- Asynchronous `ctx.c` compositor focus subscriber for live `when.app` / `when.title` updates on Hyprland, Sway, KDE, and X11
+- External monitor DDC/CI (`libddcutil` over `eventfd` worker), keyboard backlight (`UPower`), `SwayOSD`/`Wob`, and `120 Hz` momentum coasting (`timerfd`)
 
-### Added (Planning & Repo Governance)
-- Comprehensive `v0.3` architecture, customization, edge-case hardening, test-train validation, CI/CD, and maintainer structure docs under `docs/`
-- Repository hygiene files: `.editorconfig`, `.clang-format`, `SECURITY.md`, `CHANGELOG.md`
-- Multi-distro CI container matrix (`Ubuntu GCC/Clang`, `ASan+UBSan`, `Zero-Dep`, `Arch`, `Fedora`, `Alpine musl`)
+## [0.3.0] - 2026-12-17
+
+### Added
+- **Clean Module DAG (`include/precislide/`)**: Refactored into `core/` (`log`, `curve`, `filter`, `worker`), `config/`, `input/`, `gesture/` (`classifier`, `matcher`), `actions/` (`uinput`, `mpris`, `exec`, `custom`), `backends/`, `ipc/`, `daemon/`, and `ctl/`
+- **Smoothness v2**: Adaptive `One-Euro (1€)` low-pass filter (`filter_reset` on anchor + signed reversal guard), selectable `smoothstep` / `linear` / `exponential` / `piecewise` curves, perceptual audio/brightness scaling, `step_pct` / `wrap`, backend-aware `native_max` raw dispatch, and `eventfd` async worker queue
+- **Hardened Multitouch Engine**: Type-A + Type-B + Semi-MT (`INPUT_PROP_SEMI_MT`), `SYN_DROPPED` recovery via `EVIOCGMTSLOTS`, ClickPad `BTN_LEFT` stabilization window, keyboard DWT + modifier chord tracking, `[device."..."]` wrist `angle_offset_deg` / orientation overrides, and `res_x`/`res_y` sanity clamps
+- **Standalone Multi-Finger Classifier (`1–5` fingers)**: Supports `tap`, `double_tap`, `triple_tap`, `hold`, `click`, `swipe`, `pinch`, and `rotate` (`±π` unwrap), physical pad `zone`s (`center`, `*_edge`, `*_corner`), zero-delay single tap, `rearm_after_zero` lift lockout, and deterministic rule specificity + `precislide-ctl explain`
+- **Universal Actions**: `/dev/uinput` virtual keyboard (`key`, `key_hold` with guaranteed key-release on lift/drop/exit) + `REL_WHEEL_HI_RES`, `MPRIS2`, non-blocking double-fork `exec`, and `pipe:`/`unix:` streams
+- **Zero-Collision & Stability Hardening**: Single-instance `flock()`, `mode = "auto"` peer detection (`--doctor`), `SIGPIPE` immunity, UID-scoped `/tmp/precislide-<uid>.sock`/`.lock`, `ListActivatableNames` D-Bus OSD detection, lazy capped backoff backend retries, and transactional `reload`
+- **Diagnostics, Build & Test Train**: `--validate`, `--doctor`, `--monitor`, `--bench` (`1,000,000` frames at `0.14 us` avg, `p99 < 500 us`), `meson.build` + `meson_options.txt`, `@BINDIR@`-templated systemd unit, `/dev/uinput` udev rule, and `tests/` replay/lock/fuzz checks
 
 ## [0.2.0] - 2026-12-16
 

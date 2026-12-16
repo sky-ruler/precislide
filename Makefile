@@ -14,7 +14,7 @@ WITH_PULSE ?= $(shell $(PKG_CONFIG) --exists libpulse && echo 1 || echo 0)
 WITH_ALSA  ?= $(shell $(PKG_CONFIG) --exists alsa && echo 1 || echo 0)
 
 BACKEND_CFLAGS :=
-BACKEND_LIBS := -lm
+BACKEND_LIBS := -lm -pthread
 
 ifeq ($(WITH_DBUS),1)
   BACKEND_CFLAGS += -DPRECISLIDE_HAVE_DBUS=1 $(shell $(PKG_CONFIG) --cflags dbus-1)
@@ -36,10 +36,18 @@ BUILD_DIR := build
 CORE_SRCS := \
 	src/core/log.c \
 	src/core/curve.c \
+	src/core/filter.c \
+	src/core/worker.c \
 	src/config/config.c \
 	src/input/evdev_input.c \
+	src/gesture/matcher.c \
+	src/gesture/classifier.c \
+	src/actions/uinput_device.c \
+	src/actions/mpris.c \
+	src/actions/exec_custom.c \
 	src/ipc/ipc.c \
 	src/backends/dbus_common.c \
+	src/backends/ctx/ctx.c \
 	src/backends/audio/audio_pulse.c \
 	src/backends/audio/audio_alsa.c \
 	src/backends/audio/audio_registry.c \
@@ -55,7 +63,6 @@ CORE_SRCS := \
 	src/backends/osd/osd_registry.c
 
 DAEMON_SRCS := $(CORE_SRCS) src/daemon/main.c
-CORE_OBJS := $(patsubst src/%.c,$(BUILD_DIR)/obj/%.o,$(CORE_SRCS))
 DAEMON_OBJS := $(patsubst src/%.c,$(BUILD_DIR)/obj/%.o,$(DAEMON_SRCS))
 CTL_OBJ := $(BUILD_DIR)/obj/ctl/precislide_ctl.o
 
@@ -67,7 +74,7 @@ TEST_BINS := \
 	$(BUILD_DIR)/test_config \
 	$(BUILD_DIR)/test_input
 
-.PHONY: all test prototype install uninstall clean
+.PHONY: all test bench install install-udev uninstall clean
 
 all: $(DAEMON_BIN) $(CTL_BIN)
 
@@ -81,39 +88,33 @@ $(DAEMON_BIN): $(DAEMON_OBJS)
 $(CTL_BIN): $(CTL_OBJ)
 	$(CC) $(CFLAGS) $(LDFLAGS) $^ -o $@
 
-$(BUILD_DIR)/test_curve: tests/test_curve.c src/core/curve.c
+$(BUILD_DIR)/test_curve: tests/test_curve.c src/core/curve.c src/core/filter.c src/core/log.c
 	@mkdir -p $(BUILD_DIR)
-	$(CC) $(CFLAGS) $(CPPFLAGS) $^ -o $@ -lm
+	$(CC) $(CFLAGS) $(CPPFLAGS) $(LDFLAGS) $^ -o $@ -lm
 
-$(BUILD_DIR)/test_config: tests/test_config.c src/config/config.c src/core/curve.c src/core/log.c
+$(BUILD_DIR)/test_config: tests/test_config.c src/config/config.c src/core/curve.c src/core/log.c src/actions/uinput_device.c
 	@mkdir -p $(BUILD_DIR)
-	$(CC) $(CFLAGS) $(CPPFLAGS) $^ -o $@ -lm
+	$(CC) $(CFLAGS) $(CPPFLAGS) $(LDFLAGS) $^ -o $@ -lm
 
-$(BUILD_DIR)/test_input: tests/test_input.c src/input/evdev_input.c src/ipc/ipc.c src/core/log.c
+$(BUILD_DIR)/test_input: tests/test_input.c src/input/evdev_input.c src/gesture/matcher.c src/gesture/classifier.c src/config/config.c src/core/curve.c src/core/filter.c src/core/log.c src/actions/uinput_device.c src/ipc/ipc.c
 	@mkdir -p $(BUILD_DIR)
-	$(CC) $(CFLAGS) $(CPPFLAGS) $^ -o $@
+	$(CC) $(CFLAGS) $(CPPFLAGS) $(LDFLAGS) $^ -o $@ -lm
 
 test: $(TEST_BINS)
 	./$(BUILD_DIR)/test_curve
 	./$(BUILD_DIR)/test_config
 	./$(BUILD_DIR)/test_input
 
-prototype: $(BUILD_DIR)/gesture-sliderd $(BUILD_DIR)/gesture-ctl
-
-$(BUILD_DIR)/gesture-sliderd: src/prototype/gesture-sliderd.c
-	@mkdir -p $(BUILD_DIR)
-	$(CC) $(CFLAGS) $(shell $(PKG_CONFIG) --cflags dbus-1 libpulse) $< -o $@ $(shell $(PKG_CONFIG) --libs dbus-1 libpulse) -lm
-
-$(BUILD_DIR)/gesture-ctl: src/prototype/gesture-ctl.c
-	@mkdir -p $(BUILD_DIR)
-	$(CC) $(CFLAGS) $< -o $@
+bench: $(DAEMON_BIN)
+	./$(DAEMON_BIN) --bench 1000000
 
 install: all
 	install -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(DATADIR) $(DESTDIR)$(SYSTEMD_USER_DIR)
 	install -m 0755 $(DAEMON_BIN) $(DESTDIR)$(BINDIR)/precislided
 	install -m 0755 $(CTL_BIN) $(DESTDIR)$(BINDIR)/precislide-ctl
 	install -m 0644 presets/config.toml.example $(DESTDIR)$(DATADIR)/config.toml.example
-	install -m 0644 packaging/systemd/precislided.service $(DESTDIR)$(SYSTEMD_USER_DIR)/precislided.service
+	sed 's|@BINDIR@|$(BINDIR)|g' packaging/systemd/precislided.service > $(BUILD_DIR)/precislided.service
+	install -m 0644 $(BUILD_DIR)/precislided.service $(DESTDIR)$(SYSTEMD_USER_DIR)/precislided.service
 
 install-udev:
 	install -d $(DESTDIR)$(UDEV_RULES_DIR)

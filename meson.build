@@ -1,0 +1,87 @@
+project('precislide', 'c',
+  version: '0.3.0',
+  license: 'MIT',
+  default_options: [
+    'c_std=c11',
+    'warning_level=3',
+    'optimization=2'
+  ]
+)
+
+add_project_arguments('-D_POSIX_C_SOURCE=200809L', language: 'c')
+
+cc = meson.get_compiler('c')
+m_dep = cc.find_library('m', required: true)
+threads_dep = dependency('threads', required: true)
+
+dbus_dep = dependency('dbus-1', required: get_option('dbus'))
+pulse_dep = dependency('libpulse', required: get_option('pulse'))
+alsa_dep = dependency('alsa', required: get_option('alsa'))
+
+deps = [m_dep, threads_dep]
+if dbus_dep.found()
+  add_project_arguments('-DPRECISLIDE_HAVE_DBUS=1', language: 'c')
+  deps += dbus_dep
+endif
+if pulse_dep.found()
+  add_project_arguments('-DPRECISLIDE_HAVE_PULSE=1', language: 'c')
+  deps += pulse_dep
+endif
+if alsa_dep.found()
+  add_project_arguments('-DPRECISLIDE_HAVE_ALSA=1', language: 'c')
+  deps += alsa_dep
+endif
+
+inc = include_directories('include')
+
+core_srcs = files(
+  'src/core/log.c',
+  'src/core/curve.c',
+  'src/core/filter.c',
+  'src/core/worker.c',
+  'src/config/config.c',
+  'src/input/evdev_input.c',
+  'src/gesture/matcher.c',
+  'src/gesture/classifier.c',
+  'src/actions/uinput_device.c',
+  'src/actions/mpris.c',
+  'src/actions/exec_custom.c',
+  'src/ipc/ipc.c',
+  'src/backends/dbus_common.c',
+  'src/backends/ctx/ctx.c',
+  'src/backends/audio/audio_pulse.c',
+  'src/backends/audio/audio_alsa.c',
+  'src/backends/audio/audio_registry.c',
+  'src/backends/bright/bright_sysfs_common.c',
+  'src/backends/bright/bright_kde.c',
+  'src/backends/bright/bright_gnome.c',
+  'src/backends/bright/bright_logind.c',
+  'src/backends/bright/bright_sysfs.c',
+  'src/backends/bright/bright_registry.c',
+  'src/backends/osd/osd_kde.c',
+  'src/backends/osd/osd_gnome.c',
+  'src/backends/osd/osd_notify.c',
+  'src/backends/osd/osd_registry.c'
+)
+
+executable('precislided',
+  core_srcs + files('src/daemon/main.c'),
+  include_directories: inc,
+  dependencies: deps,
+  install: true
+)
+
+executable('precislide-ctl',
+  files('src/ctl/precislide_ctl.c'),
+  include_directories: inc,
+  install: true
+)
+
+if get_option('tests')
+  test_curve = executable('test_curve', files('tests/test_curve.c', 'src/core/curve.c', 'src/core/filter.c', 'src/core/log.c'), include_directories: inc, dependencies: [m_dep])
+  test_config = executable('test_config', files('tests/test_config.c', 'src/config/config.c', 'src/core/curve.c', 'src/core/log.c', 'src/actions/uinput_device.c'), include_directories: inc, dependencies: [m_dep])
+  test_input = executable('test_input', files('tests/test_input.c', 'src/input/evdev_input.c', 'src/gesture/matcher.c', 'src/gesture/classifier.c', 'src/config/config.c', 'src/core/curve.c', 'src/core/filter.c', 'src/core/log.c', 'src/actions/uinput_device.c', 'src/ipc/ipc.c'), include_directories: inc, dependencies: [m_dep])
+  test('curve_and_filter', test_curve)
+  test('config_and_validator', test_config)
+  test('input_and_gesture_replay', test_input)
+endif

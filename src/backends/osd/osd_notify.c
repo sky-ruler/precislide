@@ -1,4 +1,4 @@
-#include "backends.h"
+#include "precislide/backends.h"
 
 #ifdef PRECISLIDE_HAVE_DBUS
 #include <stdio.h>
@@ -13,10 +13,10 @@ static const char *NOTIF_DEST  = "org.freedesktop.Notifications";
 static const char *NOTIF_PATH  = "/org/freedesktop/Notifications";
 static const char *NOTIF_IFACE = "org.freedesktop.Notifications";
 
-static int notify_osd_init(OsdBackend *self, const PrecislideConfig *cfg) {
+static int notify_osd_init(PsOsdBackend *self, const PrecislideConfig *cfg) {
     (void)cfg;
     DBusConnection *conn = ps_dbus_get_bus(DBUS_BUS_SESSION);
-    if (!conn || !ps_dbus_name_has_owner(conn, NOTIF_DEST)) return -1;
+    if (!conn || !ps_dbus_is_available(conn, NOTIF_DEST)) return -1;
     NotifyCtx *ctx = calloc(1, sizeof(*ctx));
     if (!ctx) return -1;
     self->ctx = ctx;
@@ -53,7 +53,7 @@ static void send_notif(dbus_uint32_t *id_slot, const char *sync_tag,
 
     const char *app = "precislide";
     const char *body = "";
-    char summary[64];
+    char summary[96];
     snprintf(summary, sizeof(summary), "%s: %d%%", title, pct);
     const char *summary_ptr = summary;
     dbus_int32_t timeout_ms = 1400;
@@ -76,7 +76,6 @@ static void send_notif(dbus_uint32_t *id_slot, const char *sync_tag,
 
     dbus_message_iter_append_basic(&it, DBUS_TYPE_INT32, &timeout_ms);
 
-    /* Only wait once on initial notification ID allocation to keep hot path non-blocking */
     if (*id_slot == 0) {
         DBusError err;
         dbus_error_init(&err);
@@ -98,27 +97,31 @@ static void send_notif(dbus_uint32_t *id_slot, const char *sync_tag,
     dbus_message_unref(msg);
 }
 
-static void notify_osd_vol(OsdBackend *self, int pct) {
+static void notify_osd_vol(PsOsdBackend *self, int pct, const char *icon, const char *label) {
     NotifyCtx *ctx = (NotifyCtx *)self->ctx;
     if (!ctx) return;
-    const char *icon = (pct <= 0) ? "audio-volume-muted" :
-                       (pct < 34) ? "audio-volume-low" :
-                       (pct < 67) ? "audio-volume-medium" : "audio-volume-high";
-    send_notif(&ctx->vol_id, "precislide-volume", icon, "Volume", pct);
+    const char *ic = (icon && *icon) ? icon :
+                     (pct <= 0) ? "audio-volume-muted" :
+                     (pct < 34) ? "audio-volume-low" :
+                     (pct < 67) ? "audio-volume-medium" : "audio-volume-high";
+    const char *lbl = (label && *label) ? label : "Volume";
+    send_notif(&ctx->vol_id, "precislide-volume", ic, lbl, pct);
 }
 
-static void notify_osd_bright(OsdBackend *self, int pct) {
+static void notify_osd_bright(PsOsdBackend *self, int pct, const char *icon, const char *label) {
     NotifyCtx *ctx = (NotifyCtx *)self->ctx;
     if (!ctx) return;
-    send_notif(&ctx->bright_id, "precislide-brightness", "display-brightness", "Brightness", pct);
+    const char *ic = (icon && *icon) ? icon : "display-brightness";
+    const char *lbl = (label && *label) ? label : "Brightness";
+    send_notif(&ctx->bright_id, "precislide-brightness", ic, lbl, pct);
 }
 
-static void notify_osd_destroy(OsdBackend *self) {
+static void notify_osd_destroy(PsOsdBackend *self) {
     free(self->ctx);
     self->ctx = NULL;
 }
 
-OsdBackend ps_osd_notify = {
+PsOsdBackend ps_osd_notify = {
     .name = "notify",
     .init = notify_osd_init,
     .show_volume = notify_osd_vol,

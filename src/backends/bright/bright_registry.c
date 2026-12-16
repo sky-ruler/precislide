@@ -1,46 +1,48 @@
-#include "backends.h"
+#include "precislide/backends.h"
+#include "precislide/log.h"
 
 #include <string.h>
 #include <strings.h>
 
 #ifdef PRECISLIDE_HAVE_DBUS
-extern BrightBackend ps_bright_kde;
-extern BrightBackend ps_bright_gnome;
-extern BrightBackend ps_bright_logind;
+extern PsBrightBackend ps_bright_kde;
+extern PsBrightBackend ps_bright_gnome;
+extern PsBrightBackend ps_bright_logind;
 #endif
-extern BrightBackend ps_bright_sysfs;
+extern PsBrightBackend ps_bright_sysfs;
 
-static int null_bright_init(BrightBackend *self, const PrecislideConfig *cfg) {
+static int null_bright_init(PsBrightBackend *self, const PrecislideConfig *cfg) {
     (void)self;
     (void)cfg;
     return 0;
 }
-static int null_bright_fetch(BrightBackend *self, double *pct_out) {
+static int null_bright_fetch(PsBrightBackend *self, double *pct_out) {
     (void)self;
     *pct_out = 50.0;
     return -1;
 }
-static int null_bright_apply(BrightBackend *self, int pct) {
+static int null_bright_apply(PsBrightBackend *self, double raw_pct) {
     (void)self;
-    (void)pct;
+    (void)raw_pct;
     return -1;
 }
-static void null_bright_destroy(BrightBackend *self) {
+static void null_bright_destroy(PsBrightBackend *self) {
     (void)self;
 }
 
-static BrightBackend ps_bright_null = {
+static PsBrightBackend ps_bright_null = {
     .name = "none",
+    .native_max = 100,
+    .handles_native_osd = 0,
     .init = null_bright_init,
     .fetch = null_bright_fetch,
     .apply = null_bright_apply,
-    .handles_native_osd = 0,
     .destroy = null_bright_destroy,
     .ctx = NULL
 };
 
-BrightBackend *bright_select_backend(const PrecislideConfig *cfg) {
-    BrightBackend *candidates[] = {
+PsBrightBackend *ps_bright_select(const PrecislideConfig *cfg) {
+    PsBrightBackend *candidates[] = {
 #ifdef PRECISLIDE_HAVE_DBUS
         &ps_bright_kde,
         &ps_bright_gnome,
@@ -60,15 +62,16 @@ BrightBackend *bright_select_backend(const PrecislideConfig *cfg) {
 
     size_t count = sizeof(candidates) / sizeof(candidates[0]);
     for (size_t i = 0; i < count; i++) {
-        BrightBackend *b = candidates[i];
+        PsBrightBackend *b = candidates[i];
         if (!auto_mode && strcasecmp(b->name, pref) != 0) continue;
         if (strcmp(b->name, "none") == 0 && auto_mode) continue;
         if (b->init(b, cfg) == 0) {
-            PS_INFO("Brightness backend selected: %s", b->name);
+            PS_INFO("Brightness backend selected: %s (native_max=%d, native_osd=%d)",
+                    b->name, b->native_max, b->handles_native_osd);
             return b;
         }
     }
 
-    PS_WARN("No working brightness backend available; brightness slider disabled");
+    PS_WARN("No working brightness backend available yet; will retry lazily");
     return &ps_bright_null;
 }

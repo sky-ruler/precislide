@@ -1,0 +1,106 @@
+#ifndef PRECISLIDE_TYPES_H
+#define PRECISLIDE_TYPES_H
+
+#include <stdint.h>
+
+#define PRECISLIDE_VERSION "0.3.0"
+#define PRECISLIDE_MAX_TOUCHPADS 8
+#define PRECISLIDE_MAX_SLOTS 10
+#define PRECISLIDE_MAX_GESTURES 64
+#define PRECISLIDE_MAX_DEVICES_CFG 16
+#define PRECISLIDE_MAX_KEYS 8
+#define PRECISLIDE_MAX_CURVE_POINTS 12
+#define PRECISLIDE_MAX_HOOKS 4
+
+typedef enum {
+    PS_OK = 0,
+    PS_ERR_INVALID = -1,
+    PS_ERR_IO = -2,
+    PS_ERR_BUSY = -3,
+    PS_ERR_UNSUPPORTED = -4,
+    PS_ERR_NOENT = -5
+} ps_err_t;
+
+typedef enum {
+    PS_MODE_AUTO = 0,
+    PS_MODE_STANDALONE,
+    PS_MODE_HYBRID,
+    PS_MODE_IPC_ONLY
+} PsOperationMode;
+
+typedef enum {
+    PS_TARGET_NONE = 0,
+    PS_TARGET_VOL,
+    PS_TARGET_BRIGHT,
+    PS_TARGET_MIC,
+    PS_TARGET_BRIGHT_EXT,
+    PS_TARGET_KBD_BRIGHT,
+    PS_TARGET_SCROLL_V,
+    PS_TARGET_SCROLL_H,
+    PS_TARGET_ZOOM,
+    PS_TARGET_PIPE,
+    PS_TARGET_UNIX
+} PsTargetKind;
+
+typedef enum {
+    PS_GESTURE_NONE = 0,
+    PS_GESTURE_TAP,
+    PS_GESTURE_DOUBLE_TAP,
+    PS_GESTURE_TRIPLE_TAP,
+    PS_GESTURE_HOLD,
+    PS_GESTURE_TAP_HOLD,
+    PS_GESTURE_CLICK,
+    PS_GESTURE_SWIPE,
+    PS_GESTURE_PINCH,
+    PS_GESTURE_ROTATE
+} PsGestureType;
+
+typedef enum {
+    PS_DIR_ANY = 0,
+    PS_DIR_UP,
+    PS_DIR_DOWN,
+    PS_DIR_LEFT,
+    PS_DIR_RIGHT,
+    PS_DIR_UP_DOWN,
+    PS_DIR_LEFT_RIGHT,
+    PS_DIR_IN,
+    PS_DIR_OUT,
+    PS_DIR_IN_OUT,
+    PS_DIR_CW,
+    PS_DIR_CCW,
+    PS_DIR_CW_CCW
+} PsDirection;
+
+typedef enum {
+    PS_ZONE_FULL = 0,
+    PS_ZONE_CENTER,
+    PS_ZONE_LEFT_EDGE,
+    PS_ZONE_RIGHT_EDGE,
+    PS_ZONE_TOP_EDGE,
+    PS_ZONE_BOTTOM_EDGE,
+    PS_ZONE_TOP_LEFT_CORNER,
+    PS_ZONE_TOP_RIGHT_CORNER,
+    PS_ZONE_BOTTOM_LEFT_CORNER,
+    PS_ZONE_BOTTOM_RIGHT_CORNER
+} PsPadZone;
+
+typedef enum {
+    PS_ACTION_NONE = 0,
+    PS_ACTION_SLIDER,
+    PS_ACTION_REL_SCROLL,
+    PS_ACTION_KEY,
+    PS_ACTION_KEY_HOLD,
+    PS_ACTION_MOUSE_BTN,
+    PS_ACTION_MPRIS,
+    PS_ACTION_DBUS,
+    PS_ACTION_EXEC
+} PsActionType;
+
+typedef enum {
+    PS_LOG_ERROR = 0,
+    PS_LOG_WARN,
+    PS_LOG_INFO,
+    PS_LOG_DEBUG
+} PsLogLevel;
+
+#endif

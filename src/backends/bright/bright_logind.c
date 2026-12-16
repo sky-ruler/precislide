@@ -1,11 +1,11 @@
-#include "backends.h"
+#include "precislide/backends.h"
 #include "bright_sysfs_common.h"
 
 #ifdef PRECISLIDE_HAVE_DBUS
 #include <math.h>
 #include <stdlib.h>
 
-static int logind_bright_init(BrightBackend *self, const PrecislideConfig *cfg) {
+static int logind_bright_init(PsBrightBackend *self, const PrecislideConfig *cfg) {
     DBusConnection *conn = ps_dbus_get_bus(DBUS_BUS_SYSTEM);
     if (!conn || !ps_dbus_name_has_owner(conn, "org.freedesktop.login1")) return -1;
 
@@ -17,7 +17,6 @@ static int logind_bright_init(BrightBackend *self, const PrecislideConfig *cfg) 
         return -1;
     }
 
-    /* Probe session path availability via Get("org.freedesktop.login1.Session", "Active") */
     DBusMessage *msg = dbus_message_new_method_call(
         "org.freedesktop.login1",
         "/org/freedesktop/login1/session/auto",
@@ -32,7 +31,7 @@ static int logind_bright_init(BrightBackend *self, const PrecislideConfig *cfg) 
     dbus_message_append_args(msg, DBUS_TYPE_STRING, &iface, DBUS_TYPE_STRING, &prop, DBUS_TYPE_INVALID);
     DBusError err;
     dbus_error_init(&err);
-    DBusMessage *reply = dbus_connection_send_with_reply_and_block(conn, msg, 300, &err);
+    DBusMessage *reply = dbus_connection_send_with_reply_and_block(conn, msg, 150, &err);
     dbus_message_unref(msg);
     if (dbus_error_is_set(&err) || !reply) {
         dbus_error_free(&err);
@@ -42,11 +41,12 @@ static int logind_bright_init(BrightBackend *self, const PrecislideConfig *cfg) 
     }
     dbus_message_unref(reply);
 
+    self->native_max = (bl->max_val > 100U && bl->max_val < 1000000U) ? (int)bl->max_val : 100;
     self->ctx = bl;
     return 0;
 }
 
-static int logind_bright_fetch(BrightBackend *self, double *pct_out) {
+static int logind_bright_fetch(PsBrightBackend *self, double *pct_out) {
     SysfsBacklight *bl = (SysfsBacklight *)self->ctx;
     if (!bl || bl->max_val == 0) return -1;
     uint32_t cur = 0;
@@ -57,16 +57,16 @@ static int logind_bright_fetch(BrightBackend *self, double *pct_out) {
     return 0;
 }
 
-static int logind_bright_apply(BrightBackend *self, int pct) {
+static int logind_bright_apply(PsBrightBackend *self, double raw_pct) {
     SysfsBacklight *bl = (SysfsBacklight *)self->ctx;
     DBusConnection *conn = ps_dbus_get_bus(DBUS_BUS_SYSTEM);
     if (!bl || !conn || bl->max_val == 0) return -1;
-    if (pct < 0) pct = 0;
-    if (pct > 100) pct = 100;
+    if (raw_pct < 0.0) raw_pct = 0.0;
+    if (raw_pct > 100.0) raw_pct = 100.0;
 
     const char *subsys = "backlight";
     const char *name = bl->name;
-    dbus_uint32_t raw = (dbus_uint32_t)llround(((double)pct / 100.0) * (double)bl->max_val);
+    dbus_uint32_t raw = (dbus_uint32_t)llround((raw_pct / 100.0) * (double)bl->max_val);
 
     DBusMessage *msg = dbus_message_new_method_call(
         "org.freedesktop.login1",
@@ -85,17 +85,18 @@ static int logind_bright_apply(BrightBackend *self, int pct) {
     return 0;
 }
 
-static void logind_bright_destroy(BrightBackend *self) {
+static void logind_bright_destroy(PsBrightBackend *self) {
     free(self->ctx);
     self->ctx = NULL;
 }
 
-BrightBackend ps_bright_logind = {
+PsBrightBackend ps_bright_logind = {
     .name = "logind",
+    .native_max = 100,
+    .handles_native_osd = 0,
     .init = logind_bright_init,
     .fetch = logind_bright_fetch,
     .apply = logind_bright_apply,
-    .handles_native_osd = 0,
     .destroy = logind_bright_destroy,
     .ctx = NULL
 };

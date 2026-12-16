@@ -1,36 +1,39 @@
-#include "backends.h"
+#include "precislide/backends.h"
+#include "precislide/log.h"
 
 #include <string.h>
 #include <strings.h>
 
 #ifdef PRECISLIDE_HAVE_PULSE
-extern AudioBackend ps_audio_pulse;
+extern PsAudioBackend ps_audio_pulse;
 #endif
 #ifdef PRECISLIDE_HAVE_ALSA
-extern AudioBackend ps_audio_alsa;
+extern PsAudioBackend ps_audio_alsa;
 #endif
 
-static int null_audio_init(AudioBackend *self, const PrecislideConfig *cfg) {
+static int null_audio_init(PsAudioBackend *self, const PrecislideConfig *cfg) {
     (void)self;
     (void)cfg;
     return 0;
 }
-static int null_audio_fetch(AudioBackend *self, double *pct_out) {
+static int null_audio_fetch(PsAudioBackend *self, double *pct_out) {
     (void)self;
     *pct_out = 50.0;
     return -1;
 }
-static int null_audio_apply(AudioBackend *self, int pct) {
+static int null_audio_apply(PsAudioBackend *self, double raw_pct, int delta_sign) {
     (void)self;
-    (void)pct;
+    (void)raw_pct;
+    (void)delta_sign;
     return -1;
 }
-static void null_audio_destroy(AudioBackend *self) {
+static void null_audio_destroy(PsAudioBackend *self) {
     (void)self;
 }
 
-static AudioBackend ps_audio_null = {
+static PsAudioBackend ps_audio_null = {
     .name = "none",
+    .native_max = 100,
     .init = null_audio_init,
     .fetch = null_audio_fetch,
     .apply = null_audio_apply,
@@ -38,8 +41,8 @@ static AudioBackend ps_audio_null = {
     .ctx = NULL
 };
 
-AudioBackend *audio_select_backend(const PrecislideConfig *cfg) {
-    AudioBackend *candidates[] = {
+PsAudioBackend *ps_audio_select(const PrecislideConfig *cfg) {
+    PsAudioBackend *candidates[] = {
 #ifdef PRECISLIDE_HAVE_PULSE
         &ps_audio_pulse,
 #endif
@@ -59,15 +62,15 @@ AudioBackend *audio_select_backend(const PrecislideConfig *cfg) {
 
     size_t count = sizeof(candidates) / sizeof(candidates[0]);
     for (size_t i = 0; i < count; i++) {
-        AudioBackend *b = candidates[i];
+        PsAudioBackend *b = candidates[i];
         if (!auto_mode && strcasecmp(b->name, pref) != 0) continue;
         if (strcmp(b->name, "none") == 0 && auto_mode) continue;
         if (b->init(b, cfg) == 0) {
-            PS_INFO("Audio backend selected: %s", b->name);
+            PS_INFO("Audio backend selected: %s (native_max=%d)", b->name, b->native_max);
             return b;
         }
     }
 
-    PS_WARN("No working audio backend available; volume slider disabled");
+    PS_WARN("No working audio backend available yet; will retry lazily");
     return &ps_audio_null;
 }

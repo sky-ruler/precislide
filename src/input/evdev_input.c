@@ -1,11 +1,11 @@
 #define _POSIX_C_SOURCE 200809L
-#include "input.h"
-#include "precislide.h"
+#include "precislide/input.h"
+#include "precislide/log.h"
 
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <linux/input.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,23 +13,58 @@
 #include <sys/ioctl.h>
 #include <unistd.h>
 
-#define TEST_BIT(arr, bit) (((arr)[(bit) / 8] >> ((bit) % 8)) & 1)
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
 
-/* musl declares POSIX ioctl(int, int, ...); glibc uses unsigned long. */
+#define TEST_BIT(arr, bit) (((arr)[(size_t)(bit) / 8U] >> ((size_t)(bit) % 8U)) & 1U)
+
 #ifdef __GLIBC__
 #define PS_IOCTL(fd, req, arg) ioctl((fd), (unsigned long)(req), (arg))
 #else
 #define PS_IOCTL(fd, req, arg) ioctl((fd), (int)(unsigned int)(req), (arg))
 #endif
 
-static int dev_already_open(const InputManager *im, const char *path) {
+static int path_already_open(const PsInputManager *im, const char *path) {
     for (int i = 0; i < im->count; i++) {
         if (strcmp(im->devs[i].path, path) == 0) return 1;
+    }
+    for (int i = 0; i < im->kbd_count; i++) {
+        if (strcmp(im->kbds[i].path, path) == 0) return 1;
     }
     return 0;
 }
 
-static int probe_evdev_touchpad(int fd, const char *path, const char *filter, TouchpadDevice *out) {
+static int sanitize_resolution(int raw_res) {
+    return (raw_res >= 5 && raw_res <= 200) ? raw_res : 0;
+}
+
+void ps_input_apply_device_config(PsTouchpadDevice *tp, const PrecislideConfig *cfg) {
+    if (!tp) return;
+    tp->res_x = sanitize_resolution(tp->raw_res_x);
+    tp->res_y = sanitize_resolution(tp->raw_res_y);
+    tp->swap_xy = 0;
+    tp->invert_x = 0;
+    tp->invert_y = 0;
+    tp->angle_offset_rad = 0.0;
+    tp->deadzone_left_mm = 0.0;
+    tp->deadzone_right_mm = 0.0;
+
+    if (!cfg) return;
+    const PsDeviceRule *dr = ps_config_find_device_rule(cfg, tp->name, tp->path);
+    if (!dr) return;
+
+    if (dr->has_swap_xy) tp->swap_xy = dr->swap_xy;
+    if (dr->has_invert_x) tp->invert_x = dr->invert_x;
+    if (dr->has_invert_y) tp->invert_y = dr->invert_y;
+    if (dr->res_x > 0) tp->res_x = dr->res_x;
+    if (dr->res_y > 0) tp->res_y = dr->res_y;
+    tp->angle_offset_rad = dr->angle_offset_deg * (M_PI / 180.0);
+    tp->deadzone_left_mm = dr->deadzone_left_mm;
+    tp->deadzone_right_mm = dr->deadzone_right_mm;
+}
+
+static int probe_touchpad(int fd, const char *path, const char *filter, PsTouchpadDevice *out) {
     unsigned char evbit[(EV_MAX / 8) + 1] = {0};
     unsigned char absbit[(ABS_MAX / 8) + 1] = {0};
     unsigned char keybit[(KEY_MAX / 8) + 1] = {0};
@@ -39,10 +74,7 @@ static int probe_evdev_touchpad(int fd, const char *path, const char *filter, To
     if (!TEST_BIT(evbit, EV_ABS) || !TEST_BIT(evbit, EV_KEY)) return -1;
 
     if (PS_IOCTL(fd, EVIOCGBIT(EV_ABS, sizeof(absbit)), absbit) < 0) return -1;
-    if (!TEST_BIT(absbit, ABS_MT_POSITION_X) ||
-        !TEST_BIT(absbit, ABS_MT_POSITION_Y) ||
-        !TEST_BIT(absbit, ABS_MT_SLOT) ||
-        !TEST_BIT(absbit, ABS_MT_TRACKING_ID)) {
+    if (!TEST_BIT(absbit, ABS_MT_POSITION_X) || !TEST_BIT(absbit, ABS_MT_POSITION_Y)) {
         return -1;
     }
 
@@ -51,7 +83,6 @@ static int probe_evdev_touchpad(int fd, const char *path, const char *filter, To
         memset(propbit, 0, sizeof(propbit));
     }
 
-    /* Never attach to direct touchscreens or pen tablets. */
     if (TEST_BIT(propbit, INPUT_PROP_DIRECT)) return -1;
     if (!TEST_BIT(propbit, INPUT_PROP_POINTER) && !TEST_BIT(keybit, BTN_TOOL_FINGER)) {
         return -1;
@@ -81,37 +112,113 @@ static int probe_evdev_touchpad(int fd, const char *path, const char *filter, To
     snprintf(out->name, sizeof(out->name), "%s", name);
     out->min_x = abs_x.minimum;
     out->max_x = abs_x.maximum;
-    out->res_x = abs_x.resolution;
+    out->raw_res_x = abs_x.resolution;
+    out->res_x = sanitize_resolution(abs_x.resolution);
     out->min_y = abs_y.minimum;
     out->max_y = abs_y.maximum;
-    out->res_y = abs_y.resolution;
+    out->raw_res_y = abs_y.resolution;
+    out->res_y = sanitize_resolution(abs_y.resolution);
+
+    out->is_type_a = (!TEST_BIT(absbit, ABS_MT_SLOT) || !TEST_BIT(absbit, ABS_MT_TRACKING_ID)) ? 1 : 0;
+#ifdef INPUT_PROP_SEMI_MT
+    out->is_semi_mt = TEST_BIT(propbit, INPUT_PROP_SEMI_MT) ? 1 : 0;
+#endif
+#ifdef INPUT_PROP_BUTTONPAD
+    out->is_buttonpad = TEST_BIT(propbit, INPUT_PROP_BUTTONPAD) ? 1 : 0;
+#endif
     return 0;
 }
 
-int input_manager_rescan(InputManager *im) {
+static int probe_keyboard(int fd) {
+    unsigned char evbit[(EV_MAX / 8) + 1] = {0};
+    unsigned char keybit[(KEY_MAX / 8) + 1] = {0};
+    unsigned char propbit[(INPUT_PROP_MAX / 8) + 1] = {0};
+
+    if (PS_IOCTL(fd, EVIOCGBIT(0, sizeof(evbit)), evbit) < 0) return -1;
+    if (!TEST_BIT(evbit, EV_KEY)) return -1;
+    if (TEST_BIT(evbit, EV_ABS)) {
+        unsigned char absbit[(ABS_MAX / 8) + 1] = {0};
+        if (PS_IOCTL(fd, EVIOCGBIT(EV_ABS, sizeof(absbit)), absbit) == 0 &&
+            TEST_BIT(absbit, ABS_MT_POSITION_X)) {
+            return -1;
+        }
+    }
+    if (PS_IOCTL(fd, EVIOCGPROP(sizeof(propbit)), propbit) == 0 &&
+        TEST_BIT(propbit, INPUT_PROP_POINTER)) {
+        return -1;
+    }
+    if (PS_IOCTL(fd, EVIOCGBIT(EV_KEY, sizeof(keybit)), keybit) < 0) return -1;
+
+    /* Require real alphanumeric keyboard keys (KEY_A & KEY_SPACE) + ignore precislide virtual kbd */
+    if (!TEST_BIT(keybit, KEY_A) || !TEST_BIT(keybit, KEY_SPACE)) return -1;
+
+    char name[128] = "";
+    if (PS_IOCTL(fd, EVIOCGNAME(sizeof(name)), name) == 0 &&
+        strstr(name, "precislide Virtual Keyboard") != NULL) {
+        return -1;
+    }
+    return 0;
+}
+
+void ps_input_reset_slots(PsTouchpadDevice *tp) {
+    if (!tp) return;
+    memset(tp->slot_active, 0, sizeof(tp->slot_active));
+    tp->type_a_count = 0;
+    tp->tool_fingers = 0;
+    tp->quad_down = 0;
+    tp->anchor_pending = 0;
+    tp->anchor_valid = 0;
+    tp->last_ms = 0;
+}
+
+static void resync_slots_ioctl(PsTouchpadDevice *tp) {
+#ifdef EVIOCGMTSLOTS
+    if (!tp || tp->fd < 0 || tp->is_type_a) return;
+    int32_t tid_req[1 + PRECISLIDE_MAX_SLOTS] = {ABS_MT_TRACKING_ID};
+    int32_t x_req[1 + PRECISLIDE_MAX_SLOTS] = {ABS_MT_POSITION_X};
+    int32_t y_req[1 + PRECISLIDE_MAX_SLOTS] = {ABS_MT_POSITION_Y};
+
+    if (PS_IOCTL(tp->fd, EVIOCGMTSLOTS(sizeof(tid_req)), tid_req) < 0) return;
+    int have_x = (PS_IOCTL(tp->fd, EVIOCGMTSLOTS(sizeof(x_req)), x_req) == 0);
+    int have_y = (PS_IOCTL(tp->fd, EVIOCGMTSLOTS(sizeof(y_req)), y_req) == 0);
+
+    for (int i = 0; i < PRECISLIDE_MAX_SLOTS; i++) {
+        tp->slot_active[i] = (tid_req[1 + i] >= 0) ? 1 : 0;
+        if (have_x) tp->slot_x[i] = x_req[1 + i];
+        if (have_y) tp->slot_y[i] = y_req[1 + i];
+    }
+#else
+    (void)tp;
+#endif
+}
+
+int ps_input_rescan(PsInputManager *im, const PrecislideConfig *cfg) {
     if (!im) return -1;
     DIR *d = opendir("/dev/input");
     if (!d) return -1;
 
     struct dirent *ent;
     while ((ent = readdir(d)) != NULL) {
-        if (im->count >= PS_MAX_TOUCHPADS) break;
         if (strncmp(ent->d_name, "event", 5) != 0) continue;
+        char path[384];
+        int pn = snprintf(path, sizeof(path), "/dev/input/%s", ent->d_name);
+        if (pn < 0 || (size_t)pn >= 128) continue;
+        if (path_already_open(im, path)) continue;
 
-        char path[128];
-        int n = snprintf(path, sizeof(path), "/dev/input/%s", ent->d_name);
-        if (n < 0 || (size_t)n >= sizeof(path)) continue;
-        if (dev_already_open(im, path)) continue;
-
-        int fd = open(path, O_RDONLY | O_NONBLOCK);
+        int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
         if (fd < 0) continue;
 
-        TouchpadDevice dev;
-        if (probe_evdev_touchpad(fd, path, im->filter, &dev) == 0) {
+        PsTouchpadDevice dev;
+        if (im->count < PRECISLIDE_MAX_TOUCHPADS && probe_touchpad(fd, path, im->filter, &dev) == 0) {
+            ps_input_apply_device_config(&dev, cfg);
             im->devs[im->count++] = dev;
-            PS_INFO("Attached touchpad [%s] (%s): x=[%d..%d] res=%d/mm, y=[%d..%d] res=%d/mm",
-                    dev.path, dev.name, dev.min_x, dev.max_x, dev.res_x,
-                    dev.min_y, dev.max_y, dev.res_y);
+            PS_INFO("Attached touchpad [%s] (%s) [semi_mt=%d type_a=%d res=%d/%d/mm]",
+                    dev.path, dev.name, dev.is_semi_mt, dev.is_type_a, dev.res_x, dev.res_y);
+        } else if (im->kbd_count < PRECISLIDE_MAX_TOUCHPADS && probe_keyboard(fd) == 0) {
+            PsKeyboardDevice kbd = {.fd = fd};
+            memcpy(kbd.path, path, (size_t)pn + 1);
+            im->kbds[im->kbd_count++] = kbd;
+            PS_DBG("Attached DWT keyboard [%s]", kbd.path);
         } else {
             close(fd);
         }
@@ -120,76 +227,74 @@ int input_manager_rescan(InputManager *im) {
     return im->count;
 }
 
-int input_manager_init(InputManager *im, const char *device_filter) {
+int ps_input_init(PsInputManager *im, const PrecislideConfig *cfg) {
     if (!im) return -1;
     memset(im, 0, sizeof(*im));
-    for (int i = 0; i < PS_MAX_TOUCHPADS; i++) im->devs[i].fd = -1;
-    if (device_filter && *device_filter) {
-        snprintf(im->filter, sizeof(im->filter), "%s", device_filter);
-    } else {
-        snprintf(im->filter, sizeof(im->filter), "auto");
+    for (int i = 0; i < PRECISLIDE_MAX_TOUCHPADS; i++) {
+        im->devs[i].fd = -1;
+        im->kbds[i].fd = -1;
     }
+    const char *filter = (cfg && cfg->device[0]) ? cfg->device : "auto";
+    snprintf(im->filter, sizeof(im->filter), "%s", filter);
 
     im->inotify_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
     if (im->inotify_fd >= 0) {
         inotify_add_watch(im->inotify_fd, "/dev/input", IN_CREATE | IN_ATTRIB);
     }
 
-    input_manager_rescan(im);
+    ps_input_rescan(im, cfg);
     return im->count > 0 ? 0 : -1;
 }
 
-void input_manager_destroy(InputManager *im) {
+void ps_input_destroy(PsInputManager *im) {
     if (!im) return;
     for (int i = 0; i < im->count; i++) {
-        if (im->devs[i].fd >= 0) {
-            close(im->devs[i].fd);
-            im->devs[i].fd = -1;
-        }
+        if (im->devs[i].fd >= 0) close(im->devs[i].fd);
+        im->devs[i].fd = -1;
+    }
+    for (int i = 0; i < im->kbd_count; i++) {
+        if (im->kbds[i].fd >= 0) close(im->kbds[i].fd);
+        im->kbds[i].fd = -1;
     }
     if (im->inotify_fd >= 0) {
         close(im->inotify_fd);
         im->inotify_fd = -1;
     }
     im->count = 0;
+    im->kbd_count = 0;
 }
 
-int input_manager_handle_inotify(InputManager *im) {
+int ps_input_handle_inotify(PsInputManager *im, const PrecislideConfig *cfg) {
     if (!im || im->inotify_fd < 0) return 0;
     char buf[1024];
-    int saw_event = 0;
-    while (read(im->inotify_fd, buf, sizeof(buf)) > 0) {
-        saw_event = 1;
-    }
-    if (saw_event) {
-        input_manager_rescan(im);
-    }
-    return saw_event;
+    int saw = 0;
+    while (read(im->inotify_fd, buf, sizeof(buf)) > 0) saw = 1;
+    if (saw) ps_input_rescan(im, cfg);
+    return saw;
 }
 
-int input_manager_list_devices(const char *filter) {
+int ps_input_list_devices(const char *filter) {
     DIR *d = opendir("/dev/input");
-    if (!d) {
-        perror("opendir(/dev/input)");
-        return -1;
-    }
+    if (!d) return -1;
     int found = 0;
     struct dirent *ent;
     while ((ent = readdir(d)) != NULL) {
         if (strncmp(ent->d_name, "event", 5) != 0) continue;
-        char path[128];
-        int n = snprintf(path, sizeof(path), "/dev/input/%s", ent->d_name);
-        if (n < 0 || (size_t)n >= sizeof(path)) continue;
-
-        int fd = open(path, O_RDONLY | O_NONBLOCK);
+        char path[384];
+        int pn = snprintf(path, sizeof(path), "/dev/input/%s", ent->d_name);
+        if (pn < 0 || (size_t)pn >= 128) continue;
+        int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
         if (fd < 0) continue;
 
-        TouchpadDevice dev;
-        if (probe_evdev_touchpad(fd, path, filter, &dev) == 0) {
-            printf("%-20s  %-36s  X:[%d..%d] (%d/mm)  Y:[%d..%d] (%d/mm)\n",
+        PsTouchpadDevice dev;
+        if (probe_touchpad(fd, path, filter, &dev) == 0) {
+            printf("%-18s %-34s X:[%d..%d](%d/mm) Y:[%d..%d](%d/mm)%s%s%s\n",
                    dev.path, dev.name,
                    dev.min_x, dev.max_x, dev.res_x,
-                   dev.min_y, dev.max_y, dev.res_y);
+                   dev.min_y, dev.max_y, dev.res_y,
+                   dev.is_semi_mt ? " [semi-mt]" : "",
+                   dev.is_type_a ? " [type-a]" : "",
+                   dev.is_buttonpad ? " [clickpad]" : "");
             found++;
         }
         close(fd);
@@ -201,72 +306,211 @@ int input_manager_list_devices(const char *filter) {
     return found;
 }
 
-int input_compute_centroid(const TouchpadDevice *tp, double *cx, double *cy) {
-    if (!tp || !cx || !cy) return 0;
+static double unit_to_mm_x(const PsTouchpadDevice *tp, double u) {
+    double span = (double)(tp->max_x - tp->min_x);
+    double rel = u - (double)tp->min_x;
+    if (tp->invert_x) rel = span - rel;
+    if (tp->res_x > 0) return rel / (double)tp->res_x;
+    return (span > 0.0) ? (rel / span) * 100.0 : 0.0;
+}
+
+static double unit_to_mm_y(const PsTouchpadDevice *tp, double u) {
+    double span = (double)(tp->max_y - tp->min_y);
+    double rel = u - (double)tp->min_y;
+    if (tp->invert_y) rel = span - rel;
+    if (tp->res_y > 0) return rel / (double)tp->res_y;
+    return (span > 0.0) ? (rel / span) * 70.0 : 0.0;
+}
+
+int ps_input_compute_geometry(const PsTouchpadDevice *tp, double *cx_mm, double *cy_mm,
+                              double *w_mm, double *h_mm, double *spread_mm,
+                              double *angle_rad, int *valid_spread) {
+    if (!tp) return 0;
+    double raw_w = (tp->res_x > 0) ? (double)(tp->max_x - tp->min_x) / (double)tp->res_x : 100.0;
+    double raw_h = (tp->res_y > 0) ? (double)(tp->max_y - tp->min_y) / (double)tp->res_y : 70.0;
+    if (w_mm) *w_mm = tp->swap_xy ? raw_h : raw_w;
+    if (h_mm) *h_mm = tp->swap_xy ? raw_w : raw_h;
+
     double sx = 0.0, sy = 0.0;
+    double xs[PRECISLIDE_MAX_SLOTS], ys[PRECISLIDE_MAX_SLOTS];
     int cnt = 0;
-    for (int i = 0; i < PS_MAX_SLOTS; i++) {
-        if (tp->slot_active[i]) {
-            sx += (double)tp->slot_x[i];
-            sy += (double)tp->slot_y[i];
-            cnt++;
+
+    for (int i = 0; i < PRECISLIDE_MAX_SLOTS; i++) {
+        if (!tp->slot_active[i]) continue;
+        double mx = unit_to_mm_x(tp, (double)tp->slot_x[i]);
+        double my = unit_to_mm_y(tp, (double)tp->slot_y[i]);
+        if (tp->swap_xy) {
+            double tmp = mx;
+            mx = my;
+            my = tmp;
+        }
+        xs[cnt] = mx;
+        ys[cnt] = my;
+        sx += mx;
+        sy += my;
+        cnt++;
+    }
+
+    if (cnt == 0) {
+        if (valid_spread) *valid_spread = 0;
+        return 0;
+    }
+
+    double cx = sx / (double)cnt;
+    double cy = sy / (double)cnt;
+    if (cx_mm) *cx_mm = cx;
+    if (cy_mm) *cy_mm = cy;
+
+    double rsum = 0.0;
+    for (int i = 0; i < cnt; i++) {
+        rsum += hypot(xs[i] - cx, ys[i] - cy);
+    }
+    if (spread_mm) *spread_mm = rsum / (double)cnt;
+
+    if (angle_rad && valid_spread) {
+        if (cnt >= 2 && !tp->is_semi_mt) {
+            double dist01 = hypot(xs[1] - xs[0], ys[1] - ys[0]);
+            if (dist01 >= 15.0) {
+                *angle_rad = atan2(ys[1] - ys[0], xs[1] - xs[0]);
+                *valid_spread = 1;
+            } else {
+                *valid_spread = 0;
+            }
+        } else {
+            *valid_spread = 0;
         }
     }
-    if (cnt == 0) return 0;
-    *cx = sx / (double)cnt;
-    *cy = sy / (double)cnt;
     return cnt;
 }
 
-int input_process_event(TouchpadDevice *tp, int dev_index, const struct input_event *ev,
-                        long long ev_ms, InputDispatchEvent *out_events, int out_cap) {
+static void update_tool_bit(PsTouchpadDevice *tp, uint16_t code, int32_t value) {
+    int f = 0;
+    if (code == BTN_TOOL_FINGER) f = 1;
+    else if (code == BTN_TOOL_DOUBLETAP) f = 2;
+    else if (code == BTN_TOOL_TRIPLETAP) f = 3;
+    else if (code == BTN_TOOL_QUADTAP) f = 4;
+#ifdef BTN_TOOL_QUINTTAP
+    else if (code == BTN_TOOL_QUINTTAP) f = 5;
+#endif
+    if (f == 0) return;
+
+    if (value == 1) {
+        tp->tool_fingers = f;
+        if (f == 4 && !tp->quad_down) {
+            tp->quad_down = 1;
+            tp->anchor_pending = 1;
+        }
+    } else if (value == 0) {
+        if (tp->tool_fingers == f) tp->tool_fingers = 0;
+        if (f == 4) {
+            tp->quad_down = 0;
+            tp->anchor_pending = 0;
+            tp->anchor_valid = 0;
+        }
+    }
+}
+
+int ps_input_process_event(PsTouchpadDevice *tp, int dev_index, const struct input_event *ev,
+                           long long ev_ms, PsInputFrame *out, int out_cap) {
     if (!tp || !ev) return 0;
     int emitted = 0;
 
     if (ev->type == EV_ABS) {
-        if (ev->code == ABS_MT_SLOT && ev->value >= 0 && ev->value < PS_MAX_SLOTS) {
-            tp->cur_slot = ev->value;
-        } else if (ev->code == ABS_MT_TRACKING_ID) {
-            tp->slot_active[tp->cur_slot] = (ev->value >= 0) ? 1 : 0;
-        } else if (ev->code == ABS_MT_POSITION_X) {
-            tp->slot_x[tp->cur_slot] = ev->value;
-        } else if (ev->code == ABS_MT_POSITION_Y) {
-            tp->slot_y[tp->cur_slot] = ev->value;
+        if (!tp->is_type_a) {
+            if (ev->code == ABS_MT_SLOT && ev->value >= 0 && ev->value < PRECISLIDE_MAX_SLOTS) {
+                tp->cur_slot = ev->value;
+            } else if (ev->code == ABS_MT_TRACKING_ID) {
+                tp->slot_active[tp->cur_slot] = (ev->value >= 0) ? 1 : 0;
+            } else if (ev->code == ABS_MT_POSITION_X) {
+                tp->slot_x[tp->cur_slot] = ev->value;
+            } else if (ev->code == ABS_MT_POSITION_Y) {
+                tp->slot_y[tp->cur_slot] = ev->value;
+            }
+        } else {
+            int s = tp->type_a_count;
+            if (s >= PRECISLIDE_MAX_SLOTS) s = PRECISLIDE_MAX_SLOTS - 1;
+            if (ev->code == ABS_MT_POSITION_X) {
+                tp->slot_active[s] = 1;
+                tp->slot_x[s] = ev->value;
+            } else if (ev->code == ABS_MT_POSITION_Y) {
+                tp->slot_active[s] = 1;
+                tp->slot_y[s] = ev->value;
+            }
         }
-    } else if (ev->type == EV_KEY && ev->code == BTN_TOOL_QUADTAP) {
-        if (ev->value == 1 && !tp->quad_down) {
-            tp->quad_down = 1;
-            tp->anchor_pending = 1;
-        } else if (ev->value == 0) {
-            tp->quad_down = 0;
-            tp->anchor_pending = 0;
-            tp->anchor_valid = 0;
-            if (out_events && emitted < out_cap) {
-                out_events[emitted++] = (InputDispatchEvent){
-                    .kind = INPUT_EV_QUAD_LIFT,
+    } else if (ev->type == EV_KEY) {
+        if (ev->code == BTN_LEFT || ev->code == BTN_RIGHT || ev->code == BTN_MIDDLE) {
+            if (ev->code == BTN_LEFT) tp->btn_left = (ev->value != 0) ? 1 : 0;
+            tp->last_btn_ms = ev_ms;
+            if (out && emitted < out_cap && ev->code == BTN_LEFT && ev->value == 1) {
+                out[emitted++] = (PsInputFrame){
+                    .kind = PS_INPUT_EV_CLICK,
+                    .dev_index = dev_index,
+                    .finger_count = tp->tool_fingers > 0 ? tp->tool_fingers : 1,
+                    .btn_left = 1,
+                    .timestamp_ms = ev_ms
+                };
+            }
+        } else {
+            int prev_quad = tp->quad_down;
+            update_tool_bit(tp, ev->code, ev->value);
+            if (prev_quad && !tp->quad_down && out && emitted < out_cap) {
+                out[emitted++] = (PsInputFrame){
+                    .kind = PS_INPUT_EV_TOOL_LIFT,
                     .dev_index = dev_index,
                     .timestamp_ms = ev_ms
                 };
             }
         }
-    } else if (ev->type == EV_SYN && ev->code == SYN_REPORT) {
-        double cx = 0.0, cy = 0.0;
-        if (input_compute_centroid(tp, &cx, &cy) > 0) {
-            if (tp->anchor_pending) {
+    } else if (ev->type == EV_SYN) {
+        if (ev->code == SYN_DROPPED) {
+            ps_input_reset_slots(tp);
+            resync_slots_ioctl(tp);
+            if (out && emitted < out_cap) {
+                out[emitted++] = (PsInputFrame){
+                    .kind = PS_INPUT_EV_DROP_RESET,
+                    .dev_index = dev_index,
+                    .timestamp_ms = ev_ms
+                };
+            }
+        } else if (tp->is_type_a && ev->code == SYN_MT_REPORT) {
+            if (tp->type_a_count < PRECISLIDE_MAX_SLOTS) tp->type_a_count++;
+        } else if (ev->code == SYN_REPORT) {
+            double cx = 0.0, cy = 0.0, w = 100.0, h = 70.0, spread = 0.0, ang = 0.0;
+            int valid_sp = 0;
+            int active_slots = ps_input_compute_geometry(tp, &cx, &cy, &w, &h, &spread, &ang, &valid_sp);
+            int fingers = (tp->tool_fingers > 0) ? tp->tool_fingers : active_slots;
+            if (active_slots == 0 && tp->tool_fingers == 0) fingers = 0;
+
+            if (active_slots > 0 && tp->anchor_pending) {
                 tp->anchor_x = cx;
                 tp->anchor_y = cy;
                 tp->anchor_ms = ev_ms;
                 tp->anchor_valid = 1;
                 tp->anchor_pending = 0;
             }
-            if (out_events && emitted < out_cap) {
-                out_events[emitted++] = (InputDispatchEvent){
-                    .kind = INPUT_EV_FRAME,
+
+            tp->last_frame_ms = ev_ms;
+            if (out && emitted < out_cap) {
+                out[emitted++] = (PsInputFrame){
+                    .kind = PS_INPUT_EV_FRAME,
                     .dev_index = dev_index,
-                    .cx = cx,
-                    .cy = cy,
+                    .finger_count = fingers,
+                    .active_slots = active_slots,
+                    .cx_mm = cx,
+                    .cy_mm = cy,
+                    .pad_w_mm = w,
+                    .pad_h_mm = h,
+                    .spread_mm = spread,
+                    .angle_rad = ang,
+                    .valid_spread = valid_sp,
+                    .btn_left = tp->btn_left,
                     .timestamp_ms = ev_ms
                 };
+            }
+
+            if (tp->is_type_a) {
+                memset(tp->slot_active, 0, sizeof(tp->slot_active));
+                tp->type_a_count = 0;
             }
         }
     }
@@ -274,14 +518,14 @@ int input_process_event(TouchpadDevice *tp, int dev_index, const struct input_ev
     return emitted;
 }
 
-int input_device_read(InputManager *im, int dev_index, InputDispatchEvent *out_events, int max_events) {
+int ps_input_read_touchpad(PsInputManager *im, int dev_index, PsInputFrame *out, int out_cap) {
     if (!im || dev_index < 0 || dev_index >= im->count) return 0;
-    TouchpadDevice *tp = &im->devs[dev_index];
+    PsTouchpadDevice *tp = &im->devs[dev_index];
     if (tp->fd < 0) return 0;
 
     int total = 0;
     struct input_event ev;
-    while (1) {
+    while (total < out_cap) {
         ssize_t n = read(tp->fd, &ev, sizeof(ev));
         if (n < 0) {
             if (errno == EAGAIN || errno == EWOULDBLOCK) break;
@@ -289,19 +533,60 @@ int input_device_read(InputManager *im, int dev_index, InputDispatchEvent *out_e
                 PS_WARN("Touchpad disconnected: %s (%s)", tp->path, tp->name);
                 close(tp->fd);
                 tp->fd = -1;
-                for (int i = dev_index; i < im->count - 1; i++) {
-                    im->devs[i] = im->devs[i + 1];
-                }
+                for (int i = dev_index; i < im->count - 1; i++) im->devs[i] = im->devs[i + 1];
                 im->count--;
+                if (out && total < out_cap) {
+                    out[total++] = (PsInputFrame){
+                        .kind = PS_INPUT_EV_DROP_RESET,
+                        .dev_index = dev_index,
+                        .timestamp_ms = ps_now_ms()
+                    };
+                }
                 break;
             }
             break;
         }
-        if (n != sizeof(ev)) break;
-        long long now = precislide_now_ms();
-        total += input_process_event(tp, dev_index, &ev, now,
-                                     out_events + total, max_events - total);
-        if (total >= max_events) break;
+        if ((size_t)n != sizeof(ev)) break;
+        total += ps_input_process_event(tp, dev_index, &ev, ps_now_ms(),
+                                        out ? (out + total) : NULL, out_cap - total);
     }
     return total;
+}
+
+static void update_mod_mask(uint32_t *mask, uint16_t code, int32_t val) {
+    uint32_t bit = 0;
+    if (code == KEY_LEFTCTRL || code == KEY_RIGHTCTRL) bit = PS_MOD_CTRL;
+    else if (code == KEY_LEFTSHIFT || code == KEY_RIGHTSHIFT) bit = PS_MOD_SHIFT;
+    else if (code == KEY_LEFTALT || code == KEY_RIGHTALT) bit = PS_MOD_ALT;
+    else if (code == KEY_LEFTMETA || code == KEY_RIGHTMETA) bit = PS_MOD_SUPER;
+    if (!bit) return;
+    if (val != 0) *mask |= bit;
+    else *mask &= ~bit;
+}
+
+void ps_input_read_keyboard(PsInputManager *im, int kbd_index) {
+    if (!im || kbd_index < 0 || kbd_index >= im->kbd_count) return;
+    int fd = im->kbds[kbd_index].fd;
+    if (fd < 0) return;
+
+    struct input_event ev;
+    while (1) {
+        ssize_t n = read(fd, &ev, sizeof(ev));
+        if (n < 0) {
+            if (errno == ENODEV) {
+                close(fd);
+                for (int i = kbd_index; i < im->kbd_count - 1; i++) im->kbds[i] = im->kbds[i + 1];
+                im->kbd_count--;
+            }
+            break;
+        }
+        if ((size_t)n != sizeof(ev)) break;
+        if (ev.type == EV_KEY) {
+            uint32_t prev = im->mod_mask;
+            update_mod_mask(&im->mod_mask, ev.code, ev.value);
+            if (im->mod_mask == prev && ev.value == 1) {
+                im->last_typing_ms = ps_now_ms();
+            }
+        }
+    }
 }

@@ -1,5 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
-#include "precislide.h"
+#include "precislide/types.h"
 
 #include <poll.h>
 #include <stdio.h>
@@ -12,10 +12,12 @@
 static void print_usage(const char *argv0) {
     printf("Usage: %s [-s <socket>] <command> [args...]\n"
            "Commands:\n"
-           "  start vol|bright [dir=-1|dir=1]  Begin continuous slider tracking\n"
+           "  start vol|bright|mic [dir=-1|1]  Begin continuous slider tracking\n"
            "  stop                             Stop active slider tracking\n"
            "  status                           Query daemon status JSON\n"
-           "  reload                           Reload configuration & backends\n"
+           "  explain                          Show why the last gesture rule matched\n"
+           "  profile <name>                   Switch active profile overlay\n"
+           "  reload                           Reload configuration transactionally\n"
            "  ping                             Check daemon liveness\n"
            "Options:\n"
            "  -s, --socket <path>              Control socket path\n"
@@ -50,13 +52,15 @@ int main(int argc, char **argv) {
     }
 
     const char *runtime = getenv("XDG_RUNTIME_DIR");
-    if (!runtime || !*runtime) runtime = "/tmp";
+    long uid = (long)getuid();
 
     struct sockaddr_un srv = {0};
     srv.sun_family = AF_UNIX;
     int n = sock_override
             ? snprintf(srv.sun_path, sizeof(srv.sun_path), "%s", sock_override)
-            : snprintf(srv.sun_path, sizeof(srv.sun_path), "%s/precislide.sock", runtime);
+            : (runtime && *runtime)
+              ? snprintf(srv.sun_path, sizeof(srv.sun_path), "%s/precislide.sock", runtime)
+              : snprintf(srv.sun_path, sizeof(srv.sun_path), "/tmp/precislide-%ld.sock", uid);
     if (n < 0 || (size_t)n >= sizeof(srv.sun_path)) {
         fprintf(stderr, "Socket path too long\n");
         return 1;
@@ -75,9 +79,12 @@ int main(int argc, char **argv) {
         }
     }
 
-    int expect_reply = (strcmp(argv[arg_start], "status") == 0 ||
-                        strcmp(argv[arg_start], "ping") == 0 ||
-                        strcmp(argv[arg_start], "reload") == 0);
+    const char *verb = argv[arg_start];
+    int expect_reply = (strcmp(verb, "status") == 0 ||
+                        strcmp(verb, "ping") == 0 ||
+                        strcmp(verb, "reload") == 0 ||
+                        strcmp(verb, "explain") == 0 ||
+                        strcmp(verb, "profile") == 0);
 
     int fd = socket(AF_UNIX, SOCK_DGRAM, 0);
     if (fd < 0) return 1;
@@ -86,14 +93,13 @@ int main(int argc, char **argv) {
     if (expect_reply) {
         struct sockaddr_un cli = {0};
         cli.sun_family = AF_UNIX;
-        int cn = snprintf(cli.sun_path, sizeof(cli.sun_path),
-                          "%s/precislide-ctl-%ld.sock", runtime, (long)getpid());
+        int cn = (runtime && *runtime)
+                 ? snprintf(cli.sun_path, sizeof(cli.sun_path), "%s/precislide-ctl-%ld.sock", runtime, (long)getpid())
+                 : snprintf(cli.sun_path, sizeof(cli.sun_path), "/tmp/precislide-ctl-%ld-%ld.sock", uid, (long)getpid());
         if (cn > 0 && (size_t)cn < sizeof(cli.sun_path)) {
             snprintf(reply_path, sizeof(reply_path), "%s", cli.sun_path);
             unlink(reply_path);
-            if (bind(fd, (struct sockaddr *)&cli, sizeof(cli)) < 0) {
-                reply_path[0] = '\0';
-            }
+            if (bind(fd, (struct sockaddr *)&cli, sizeof(cli)) < 0) reply_path[0] = '\0';
         }
     }
 

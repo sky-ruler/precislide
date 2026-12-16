@@ -1,4 +1,4 @@
-#include "backends.h"
+#include "precislide/backends.h"
 
 #ifdef PRECISLIDE_HAVE_DBUS
 #include <math.h>
@@ -18,7 +18,7 @@ static int kde_get_int(DBusConnection *conn, const char *method, dbus_int32_t *o
     if (!msg) return -1;
     DBusError err;
     dbus_error_init(&err);
-    DBusMessage *reply = dbus_connection_send_with_reply_and_block(conn, msg, 300, &err);
+    DBusMessage *reply = dbus_connection_send_with_reply_and_block(conn, msg, 150, &err);
     dbus_message_unref(msg);
     if (dbus_error_is_set(&err) || !reply) {
         dbus_error_free(&err);
@@ -36,7 +36,7 @@ static int kde_get_int(DBusConnection *conn, const char *method, dbus_int32_t *o
     return rc;
 }
 
-static int kde_bright_init(BrightBackend *self, const PrecislideConfig *cfg) {
+static int kde_bright_init(PsBrightBackend *self, const PrecislideConfig *cfg) {
     (void)cfg;
     DBusConnection *conn = ps_dbus_get_bus(DBUS_BUS_SESSION);
     if (!conn || !ps_dbus_name_has_owner(conn, KDE_DEST)) return -1;
@@ -48,11 +48,12 @@ static int kde_bright_init(BrightBackend *self, const PrecislideConfig *cfg) {
     if (!ctx) return -1;
     ctx->min_v = 0;
     ctx->max_v = 10000;
+    self->native_max = 100; /* handles_native_osd=1: avoid spamming PowerDevil animation steps */
     self->ctx = ctx;
     return 0;
 }
 
-static int kde_bright_fetch(BrightBackend *self, double *pct_out) {
+static int kde_bright_fetch(PsBrightBackend *self, double *pct_out) {
     KdeBrightCtx *ctx = (KdeBrightCtx *)self->ctx;
     DBusConnection *conn = ps_dbus_get_bus(DBUS_BUS_SESSION);
     if (!ctx || !conn) return -1;
@@ -68,15 +69,15 @@ static int kde_bright_fetch(BrightBackend *self, double *pct_out) {
     return 0;
 }
 
-static int kde_bright_apply(BrightBackend *self, int pct) {
+static int kde_bright_apply(PsBrightBackend *self, double raw_pct) {
     KdeBrightCtx *ctx = (KdeBrightCtx *)self->ctx;
     DBusConnection *conn = ps_dbus_get_bus(DBUS_BUS_SESSION);
     if (!ctx || !conn) return -1;
-    if (pct < 0) pct = 0;
-    if (pct > 100) pct = 100;
+    if (raw_pct < 0.0) raw_pct = 0.0;
+    if (raw_pct > 100.0) raw_pct = 100.0;
 
     dbus_int32_t val = ctx->min_v +
-        (dbus_int32_t)llround(((double)(ctx->max_v - ctx->min_v) * (double)pct) / 100.0);
+        (dbus_int32_t)llround(((double)(ctx->max_v - ctx->min_v) * raw_pct) / 100.0);
     DBusMessage *msg = dbus_message_new_method_call(KDE_DEST, KDE_PATH, KDE_IFACE, "setBrightness");
     if (!msg) return -1;
     dbus_message_append_args(msg, DBUS_TYPE_INT32, &val, DBUS_TYPE_INVALID);
@@ -86,17 +87,18 @@ static int kde_bright_apply(BrightBackend *self, int pct) {
     return 0;
 }
 
-static void kde_bright_destroy(BrightBackend *self) {
+static void kde_bright_destroy(PsBrightBackend *self) {
     free(self->ctx);
     self->ctx = NULL;
 }
 
-BrightBackend ps_bright_kde = {
+PsBrightBackend ps_bright_kde = {
     .name = "kde",
+    .native_max = 100,
+    .handles_native_osd = 1,
     .init = kde_bright_init,
     .fetch = kde_bright_fetch,
     .apply = kde_bright_apply,
-    .handles_native_osd = 1,
     .destroy = kde_bright_destroy,
     .ctx = NULL
 };
