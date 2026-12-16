@@ -85,24 +85,29 @@ For each `SYN_REPORT` frame with elapsed monotonic interval $\Delta t$ clamped t
 
 ---
 
-## 3. Target Modular Code Structure (v0.2+)
+## 3. Target Modular Code Structure (v0.2 Implemented -> v0.3+ Target)
 
+*(See [docs/TECH_STACK_AND_STRUCTURE.md](docs/TECH_STACK_AND_STRUCTURE.md) for the complete long-term directory layout, strict downward module dependency DAG, zero-malloc hot path rules, and Meson/Makefile build architecture.)*
+
+Current `v0.2.0` active modules:
 ```text
 precislide/
+├── include/           # Shared core, curve, config, input, ipc, backend interfaces
 ├── src/
-│   ├── core/          # Main poll() loop, watchdog timers, velocity curve, accumulator
-│   ├── input/         # evdev auto-discovery, hotplug, MT slot centroid, optional standalone classifier
-│   ├── ipc/           # AF_UNIX socket protocol (start/stop/reload/status)
-│   ├── config/        # XDG config loader (~/.config/precislide/config.toml), CLI overrides
+│   ├── core/          # log.c, curve.c (cubic smoothstep + mm/s normalization)
+│   ├── config/        # XDG config.toml loader (~/.config/precislide/config.toml)
+│   ├── input/         # evdev capability discovery, inotify hotplug, MT slot centroid
+│   ├── ipc/           # AF_UNIX SOCK_DGRAM server (start/stop/status/reload/ping)
 │   ├── backends/
-│   │   ├── audio/     # audio_backend interface (pulse, pipewire, alsa, null)
-│   │   ├── bright/    # bright_backend interface (kde_powerdevil, gnome_gsd, logind, sysfs, ddcutil, null)
-│   │   └── osd/       # osd_backend interface (plasma, gnome, swayosd, notify_sync, command, null)
-│   ├── ctl/           # precislide-ctl lightweight CLI
-│   └── prototype/     # Verified v0.1 standalone reference source (gesture-sliderd.c, gesture-ctl.c)
-├── presets/           # Ready-to-use configs for InputActions, Hyprland, Sway, libinput-gestures, fusuma
-├── packaging/         # systemd, OpenRC, runit, udev rules, PKGBUILD, distro specs
-└── tests/             # Curve unit tests + evdev trace replay harness
+│   │   ├── audio/     # pulse, alsa, none
+│   │   ├── bright/    # kde, gnome, logind, sysfs, none
+│   │   └── osd/       # kde, gnome, notify, none
+│   ├── daemon/        # main.c (poll loop, watchdogs, --probe, --list-devices)
+│   ├── ctl/           # precislide-ctl thin CLI
+│   └── prototype/     # Initial v0.1 reference source (to retire in v0.3)
+├── presets/           # InputActions, Hyprland, libinput-gestures, fusuma, config.toml.example
+├── packaging/         # systemd, OpenRC, runit, udev rules, Arch PKGBUILD
+└── tests/             # Unit tests (test_curve, test_config, test_input)
 ```
 
 ### Clean Backend Interface Contracts (Planned)

@@ -71,7 +71,10 @@ precislide-ctl status
 - [docs/V03_UNIVERSAL_SPEC.md](docs/V03_UNIVERSAL_SPEC.md) — `v0.3` smoothness v2 (`1€` filter, native-unit dispatch, perceptual curves), standalone classifier, `uinput`/`MPRIS2`, full `[[gesture]]` config spec
 - [docs/EDGE_CASES_AND_HARDENING.md](docs/EDGE_CASES_AND_HARDENING.md) — Hardware (`SYN_DROPPED`, Semi-MT/Type-A, clickpad wobble), compositor collisions, OLED/multi-card traps, boot-race & security hardening
 - [docs/TEST_AND_VALIDATION_PLAN.md](docs/TEST_AND_VALIDATION_PLAN.md) — 5-stage test-train, recorded `evdev` trace corpus, fault injection, sanitizer & latency benchmarks
+- [docs/TECH_STACK_AND_STRUCTURE.md](docs/TECH_STACK_AND_STRUCTURE.md) — Long-term tech stack, production folder layout, module DAG, zero-malloc & SemVer maintainer patterns
 - [docs/CICD_AND_PACKAGING.md](docs/CICD_AND_PACKAGING.md) — Multi-distro CI/CD, ASan/UBSan sanitizers, trace replay, and release packaging plan
+- [SECURITY.md](SECURITY.md) — Vulnerability disclosure & least-privilege boundary policy
+- [CHANGELOG.md](CHANGELOG.md) — Version history (`Keep a Changelog` / `SemVer`)
 - [AGENTS.md](AGENTS.md) — Maintainer & AI agent engineering invariants
 - [CONTRIBUTING.md](CONTRIBUTING.md) — Contributing guide
 

@@ -1,6 +1,6 @@
 # AGENTS.md — Maintainer & AI Agent Guidelines
 
-This document is the authoritative operating manual for human maintainers and AI coding agents working inside the `precislide` repository. Read it together with `PROJECT.md`, `ARCHITECTURE.md`, `COMPATIBILITY.md`, `docs/V03_UNIVERSAL_SPEC.md`, `docs/EDGE_CASES_AND_HARDENING.md`, and `docs/CICD_AND_PACKAGING.md` before making structural or runtime changes.
+This document is the authoritative operating manual for human maintainers and AI coding agents working inside the `precislide` repository. Read it together with `PROJECT.md`, `ARCHITECTURE.md`, `COMPATIBILITY.md`, `docs/TECH_STACK_AND_STRUCTURE.md`, `docs/V03_UNIVERSAL_SPEC.md`, `docs/EDGE_CASES_AND_HARDENING.md`, `docs/TEST_AND_VALIDATION_PLAN.md`, and `docs/CICD_AND_PACKAGING.md` before making structural or runtime changes.
 
 ## 1. Repository State & Source of Truth
 
