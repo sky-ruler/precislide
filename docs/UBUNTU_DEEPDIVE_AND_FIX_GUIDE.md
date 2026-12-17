@@ -127,7 +127,9 @@ TAG=="uaccess|xaccess-*", ENV{MAJOR}!="", RUN{builtin}+="uaccess"
 
 Systemd evaluates `TAG=="uaccess"` at priority **`73`**. Rules numbered **`90-*`** execute *after* `73-seat-late.rules`, so `TAG+="uaccess"` in `90-precislide.rules` is silently ignored for `/dev/input/event*` (`ID_INPUT_TOUCHPAD==1`), `/dev/uinput`, and `/dev/i2c-*`.
 
-### 2.7 GNOME 49 / 50 Brightness D-Bus Removal
+**Important host nuance (`uinput`)**: On this specific Ubuntu machine, `/dev/uinput` only had a `user:sky_ruler:rw-` ACL because `/usr/lib/udev/rules.d/60-steam-input.rules` (line 5) was already installed (`KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"`). On a clean Ubuntu install *without* Steam, `/dev/uinput` will also stay `DENIED` because `90-precislide.rules` runs after `73`!
+
+### 2.7 GNOME 49 / 50 Brightness D-Bus Removal & `systemd --user` `logind` Check
 Introspecting `org.gnome.SettingsDaemon.Power` on GNOME Shell `50.1` (Ubuntu `26.04`) confirms `org.gnome.SettingsDaemon.Power.Screen` no longer exists (only `org.gnome.SettingsDaemon.Power.Keyboard` remains). Display brightness moved to:
 - `org.gnome.Mutter.DisplayConfig` (`/org/gnome/Mutter/DisplayConfig`):
   - Property `Backlight` (`(uaa{sv})`: `(serial, [{'connector': 'eDP-1', 'active': true, 'min': 8, 'max': 800, 'value': 800}])`)
@@ -135,6 +137,11 @@ Introspecting `org.gnome.SettingsDaemon.Power` on GNOME Shell `50.1` (Ubuntu `26
 - `org.gnome.Shell.Brightness` (`/org/gnome/Shell/Brightness`)
 
 Because `bright_gnome.c` only checks `org.gnome.SettingsDaemon.Power.Screen`, it fails on Ubuntu 25.10/26.04+ and falls back to `logind` (`handles_native_osd=0`).
+
+*(Verified via `systemd-run --user --wait --pipe`: on Ubuntu 26.04 GNOME, `/org/freedesktop/login1/session/auto` **does** succeed from inside a `user@1000.service` systemd unit and `precislided --probe` selects `bright=logind` (`native_max=800`). Also verified `kernel.apparmor_restrict_unprivileged_userns = 1` on Ubuntu 26.04 does not block `precislided` or `precislide-studio`, as neither uses user namespaces.)*
+
+### 2.8 `graphical-session.target` vs Non-GNOME/KDE Ubuntu Flavors
+On Ubuntu GNOME (`gnome-session@ubuntu.target`), `graphical-session.target` becomes active on login. However, on Ubuntu flavors or minimal WMs that launch via LightDM / `startx` without binding `graphical-session.target` (e.g., Xubuntu/XFCE, Lubuntu/LXQt, i3, Sway without `systemd-session` wiring), a user unit with `PartOf=graphical-session.target` / `WantedBy=graphical-session.target` (`packaging/systemd/precislided.service`) will **never auto-start on login**.
 
 ---
 
@@ -188,9 +195,14 @@ Work through these in priority order (`P0` -> `P2`) inside the repo, keeping `AG
 **Files**: `packaging/udev/90-precislide.rules` -> `packaging/udev/60-precislide.rules`, `Makefile`, `meson.build`, `scripts/package-deb.sh`, `scripts/package-rpm.sh`, `scripts/install.sh`, `scripts/precislide-setup.sh`, `src/daemon/main.c`, `README.md`, `COMPATIBILITY.md`
 
 1. Rename `packaging/udev/90-precislide.rules` to **`packaging/udev/60-precislide.rules`** so it runs **before** `/usr/lib/udev/rules.d/73-seat-late.rules` and `TAG+="uaccess"` actually grants seat ACL access to `/dev/input/event*` (`ID_INPUT_TOUCHPAD==1`), `/dev/uinput`, and `/dev/i2c-*`.
-2. Change `ACTION=="add"` on the `backlight` and `leds` rules to `ACTION=="add|change"` so `udevadm trigger` applies group/mode immediately without a reboot.
-3. Update all references in `Makefile`, `meson.build`, `scripts/package-rpm.sh`, `scripts/install.sh`, `scripts/precislide-setup.sh`, `src/daemon/main.c` (`--doctor` message), and docs.
-4. **Keyboard DWT / Modifier Chords (`typing_guard_ms`, `when.modifiers`)**:
+2. Add `OPTIONS+="static_node=uinput"` to the `/dev/uinput` rule (matching `60-steam-input.rules`):
+   ```udev
+   KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", GROUP="input", MODE="0660", OPTIONS+="static_node=uinput"
+   ```
+   so `uaccess` applies cleanly to `/dev/uinput` even before the `uinput` kernel module is dynamically loaded.
+3. Change `ACTION=="add"` on the `backlight` and `leds` rules to `ACTION=="add|change"` so `udevadm trigger` applies group/mode immediately without a reboot.
+4. Update all references in `Makefile`, `meson.build`, `scripts/package-rpm.sh`, `scripts/install.sh`, `scripts/precislide-setup.sh`, `src/daemon/main.c` (`--doctor` message), and docs.
+5. **Keyboard DWT / Modifier Chords (`typing_guard_ms`, `when.modifiers`)**:
    - Note that `90-precislide.rules` intentionally omits `ID_INPUT_KEYBOARD` to avoid exposing raw keystrokes to every desktop process via `uaccess`.
    - Update `precislided --doctor` (`src/daemon/main.c`) and `COMPATIBILITY.md` to explicitly distinguish `[touchpad]` access vs `[keyboard_dwt]` access (reporting `disabled (user not in 'input' group; DWT & modifier chords inactive)` instead of silently hiding `EACCES` on keyboard nodes).
 
@@ -244,6 +256,8 @@ In `src/daemon/main.c:121-129` (`async_worker_cb`), `ps_bright_select_ext()` ret
    - If `WAYLAND_DISPLAY` is set and no native Wayland focus watcher succeeds, consider whether optional XWayland fallback is wanted or strictly avoid misreporting XWayland-only apps as the active Wayland window.
 3. **GNOME 3-Finger Gesture Overlap**:
    - In Ubuntu GNOME Wayland (`mutter`), 3-finger swipes are handled natively by GNOME Shell (Overview / Workspaces). Because `precislided` reads `/dev/input/event*` passively (`O_RDONLY`), the default `Essentials` preset (`3F swipe left/right/up -> CTRL+ALT+RIGHT/LEFT/SUPER`) double-fires alongside GNOME Shell's own gestures. Add an Ubuntu/GNOME preset or UI hint warning GNOME users when 3F swipe rules overlap native GNOME gestures.
+4. **Service Auto-Start on Non-`graphical-session.target` Ubuntu Flavors / WMs**:
+   - Evaluate changing `packaging/systemd/precislided.service` from `WantedBy=graphical-session.target` (or `PartOf=graphical-session.target`) to `WantedBy=default.target` with `After=graphical-session-pre.target pipewire.service pipewire-pulse.service pulseaudio.service` (or ship an XDG autostart fallback for XFCE/i3/Sway setups where `graphical-session.target` is never started). Keep `NoNewPrivileges=yes` caveat documented if users bind `exec` rules invoking `pkexec`/`sudo`.
 
 ---
 
