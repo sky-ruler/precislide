@@ -77,6 +77,50 @@ fn action_summary(g: &GestureRuleItem) -> String {
     }
 }
 
+fn gesture_summary(g: &GestureRuleItem) -> String {
+    let motion = match g.gtype.as_str() {
+        "swipe" => match g.zone.as_str() {
+            "left_edge" => "Left Edge Slide",
+            "right_edge" => "Right Edge Slide",
+            "top_edge" => "Top Edge Slide",
+            "bottom_edge" => "Bottom Edge Slide",
+            _ => match g.direction.as_str() {
+                "up_down" => "Vertical Swipe",
+                "left_right" => "Horizontal Swipe",
+                "up" => "Swipe Up",
+                "down" => "Swipe Down",
+                "left" => "Swipe Left",
+                "right" => "Swipe Right",
+                _ => "Swipe",
+            },
+        },
+        "tap" => match g.zone.as_str() {
+            "top_left_corner" => "Top-Left Corner Tap",
+            "top_right_corner" => "Top-Right Corner Tap",
+            "bottom_left_corner" => "Bottom-Left Corner Tap",
+            "bottom_right_corner" => "Bottom-Right Corner Tap",
+            _ => "Tap",
+        },
+        "double_tap" => "Double Tap",
+        "triple_tap" => "Triple Tap",
+        "hold" => "Hold & Drag",
+        "tap_hold" => "Tap & Hold",
+        "pinch" => match g.direction.as_str() {
+            "in" => "Pinch In",
+            "out" => "Spread Out",
+            _ => "Pinch",
+        },
+        "rotate" => match g.direction.as_str() {
+            "cw" => "Rotate Clockwise",
+            "ccw" => "Rotate Counter-Clockwise",
+            _ => "Rotate",
+        },
+        "click" => "Physical Click",
+        other => other,
+    };
+    format!("{}-Finger {}", g.fingers, motion)
+}
+
 fn normalize_recorded_key(raw: &str) -> String {
     let mut parts: Vec<String> = Vec::new();
     let tokens: Vec<&str> = raw.split('+').collect();
@@ -111,6 +155,14 @@ fn normalize_recorded_key(raw: &str) -> String {
             Some('\u{007f}') => "DELETE".into(),
             Some('-') => "MINUS".into(),
             Some('=') | Some('+') => "EQUAL".into(),
+            Some(',') => "COMMA".into(),
+            Some('.') => "DOT".into(),
+            Some('/') => "SLASH".into(),
+            Some(';') => "SEMICOLON".into(),
+            Some('[') => "LEFTBRACE".into(),
+            Some(']') => "RIGHTBRACE".into(),
+            Some('\\') => "BACKSLASH".into(),
+            Some('`') | Some('~') => "GRAVE".into(),
             Some(c) if c.is_ascii_alphanumeric() => c.to_ascii_uppercase().to_string(),
             _ => String::new(),
         };
@@ -190,6 +242,7 @@ fn sync_gestures_to_ui(ui: &PrecislideStudio, cfg: &StudioConfig) {
             action: g.action.clone().into(),
             target: g.target.clone().into(),
             keys_csv: g.keys_csv.clone().into(),
+            gesture_title: gesture_summary(g).into(),
             action_summary: action_summary(g).into(),
             when_app: g.when_app.clone().into(),
             invert: g.invert,
@@ -951,4 +1004,29 @@ fn main() -> Result<(), slint::PlatformError> {
     }
 
     ui.run()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn summaries_and_key_recorder_human_readable() {
+        let mut r = new_rule("t1", 4, "swipe", "up_down", "slider", "vol");
+        assert_eq!(gesture_summary(&r), "4-Finger Vertical Swipe");
+        assert_eq!(action_summary(&r), "Master Volume (Continuous)");
+
+        r.fingers = 1;
+        r.zone = "right_edge".into();
+        assert_eq!(gesture_summary(&r), "1-Finger Right Edge Slide");
+
+        r.fingers = 3;
+        r.gtype = "double_tap".into();
+        r.zone = "full".into();
+        assert_eq!(gesture_summary(&r), "3-Finger Double Tap");
+
+        assert_eq!(normalize_recorded_key("CTRL+ALT+\u{f702}"), "CTRL+ALT+LEFT");
+        assert_eq!(normalize_recorded_key("CTRL+."), "CTRL+DOT");
+        assert_eq!(normalize_recorded_key("ALT+\u{0009}"), "ALT+TAB");
+    }
 }

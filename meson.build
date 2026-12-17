@@ -1,5 +1,5 @@
 project('precislide', 'c',
-  version: '0.6.1',
+  version: '0.6.2',
   license: 'MIT',
   default_options: [
     'c_std=c11',
@@ -23,32 +23,33 @@ evdev_dep = dependency('libevdev', required: get_option('evdev'))
 ddc_dep = dependency('ddcutil', required: get_option('ddcutil'))
 
 deps = [m_dep, threads_dep]
+backend_c_args = []
 if dbus_dep.found()
-  add_project_arguments('-DPRECISLIDE_HAVE_DBUS=1', language: 'c')
+  backend_c_args += '-DPRECISLIDE_HAVE_DBUS=1'
   deps += dbus_dep
 endif
 if pw_dep.found()
-  add_project_arguments('-DPRECISLIDE_HAVE_PIPEWIRE=1', language: 'c')
+  backend_c_args += '-DPRECISLIDE_HAVE_PIPEWIRE=1'
   deps += pw_dep
 endif
 if pulse_dep.found()
-  add_project_arguments('-DPRECISLIDE_HAVE_PULSE=1', language: 'c')
+  backend_c_args += '-DPRECISLIDE_HAVE_PULSE=1'
   deps += pulse_dep
 endif
 if alsa_dep.found()
-  add_project_arguments('-DPRECISLIDE_HAVE_ALSA=1', language: 'c')
+  backend_c_args += '-DPRECISLIDE_HAVE_ALSA=1'
   deps += alsa_dep
 endif
 if udev_dep.found()
-  add_project_arguments('-DPRECISLIDE_HAVE_UDEV=1', language: 'c')
+  backend_c_args += '-DPRECISLIDE_HAVE_UDEV=1'
   deps += udev_dep
 endif
 if evdev_dep.found()
-  add_project_arguments('-DPRECISLIDE_HAVE_EVDEV=1', language: 'c')
+  backend_c_args += '-DPRECISLIDE_HAVE_EVDEV=1'
   deps += evdev_dep
 endif
 if ddc_dep.found()
-  add_project_arguments('-DPRECISLIDE_HAVE_DDCUTIL=1', language: 'c')
+  backend_c_args += '-DPRECISLIDE_HAVE_DDCUTIL=1'
   deps += ddc_dep
 endif
 
@@ -90,6 +91,7 @@ core_srcs = files(
 executable('precislided',
   core_srcs + files('src/daemon/main.c'),
   include_directories: inc,
+  c_args: backend_c_args,
   dependencies: deps,
   install: true
 )

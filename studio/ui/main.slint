@@ -21,6 +21,7 @@ export struct GestureRow {
     action: string,
     target: string,
     keys_csv: string,
+    gesture_title: string,
     action_summary: string,
     when_app: string,
     invert: bool,
@@ -88,7 +89,7 @@ export component PrecislideStudio inherits Window {
     in-out property <bool> confirm_uninstall_open: false;
 
     // Live daemon & update telemetry
-    in-out property <string> app_version: "0.6.1";
+    in-out property <string> app_version: "0.6.2";
     in-out property <bool> daemon_connected: false;
     in-out property <string> daemon_version: "offline";
     in-out property <string> daemon_mode: "auto";
@@ -480,17 +481,48 @@ export component PrecislideStudio inherits Window {
                                     spacing: 6px;
                                     alignment: start;
 
-                                    if root.gesture_rows.length == 0: Text {
-                                        text: "No gestures configured for this finger group yet. Click '+ Add Gesture' above.";
-                                        color: Theme.text_muted;
-                                        font-size: 12px;
+                                    if root.gesture_rows.length == 0: VerticalLayout {
+                                        padding-top: 36px;
+                                        padding-bottom: 24px;
+                                        spacing: 12px;
+                                        alignment: center;
+                                        Text {
+                                            horizontal-alignment: center;
+                                            text: "No gestures bound for this finger group yet.";
+                                            color: Theme.text_secondary;
+                                            font-size: 13px;
+                                        }
+                                        HorizontalLayout {
+                                            alignment: center;
+                                            spacing: 8px;
+                                            PillButton {
+                                                compact: true;
+                                                primary: true;
+                                                label: "+ Add " + (root.finger_filter > 0 ? root.finger_filter + "-Finger " : "") + "Gesture";
+                                                clicked => {
+                                                    root.add_gesture_rule(root.finger_filter > 0 ? root.finger_filter : 3, "");
+                                                }
+                                            }
+                                            PillButton {
+                                                compact: true;
+                                                label: "Show All Fingers";
+                                                clicked => { root.finger_filter = 0; root.set_finger_filter(0); }
+                                            }
+                                        }
                                     }
 
-                                    for row in root.gesture_rows: SurfaceCard {
+                                    for row in root.gesture_rows: Rectangle {
                                         height: 58px;
-                                        selected: root.selected_rule == row.orig_idx;
+                                        border-radius: 8px;
+                                        background: root.selected_rule == row.orig_idx
+                                                  ? Theme.bg_row_selected
+                                                  : (row_ta.has-hover ? Theme.bg_row_hover : transparent);
+                                        border-width: 1px;
+                                        border-color: root.selected_rule == row.orig_idx ? Theme.accent_border : Theme.border_subtle;
+                                        animate background { duration: 90ms; }
+                                        animate border-color { duration: 90ms; }
 
-                                        TouchArea {
+                                        row_ta := TouchArea {
                                             mouse-cursor: pointer;
                                             clicked => { root.select_rule(row.orig_idx); }
                                         }
@@ -513,8 +545,8 @@ export component PrecislideStudio inherits Window {
                                                     alignment: center;
                                                     spacing: 2px;
                                                     Text {
-                                                        text: row.fingers + "F · " + row.gtype + " · " + (row.zone != "full" ? row.zone : row.direction);
-                                                        color: Theme.text_primary;
+                                                        text: row.gesture_title;
+                                                        color: row.enabled ? Theme.text_primary : Theme.text_muted;
                                                         font-size: 13px;
                                                         font-weight: 600;
                                                     }
@@ -623,9 +655,18 @@ export component PrecislideStudio inherits Window {
                                         Text { text: "Touchpad Area"; color: Theme.text_secondary; font-size: 11px; }
                                         HorizontalLayout {
                                             spacing: 4px;
-                                            for z in ["full", "left_edge", "right_edge", "top_edge"]: PillButton {
+                                            for z in ["full", "left_edge", "right_edge"]: PillButton {
                                                 compact: true;
-                                                label: z == "full" ? "Full Pad" : z == "left_edge" ? "Left Edge" : z == "right_edge" ? "Right Edge" : "Top Edge";
+                                                label: z == "full" ? "Full Pad" : z == "left_edge" ? "Left Edge" : "Right Edge";
+                                                selected: root.sel_zone == z;
+                                                clicked => { root.update_rule_field(root.selected_rule, "zone", z); }
+                                            }
+                                        }
+                                        HorizontalLayout {
+                                            spacing: 4px;
+                                            for z in ["top_edge", "bottom_edge"]: PillButton {
+                                                compact: true;
+                                                label: z == "top_edge" ? "Top Edge" : "Bottom Edge";
                                                 selected: root.sel_zone == z;
                                                 clicked => { root.update_rule_field(root.selected_rule, "zone", z); }
                                             }
@@ -681,20 +722,24 @@ export component PrecislideStudio inherits Window {
                                             FocusScope {
                                                 height: 36px;
                                                 key-pressed(ev) => {
-                                                    if (root.recording_shortcut && !ev.repeat) {
-                                                        // Forward raw modifier flags + text cleanly using structured format
-                                                        if (ev.text != "") {
-                                                            root.recording_shortcut = false;
-                                                            root.update_rule_field(
-                                                                root.selected_rule,
-                                                                "record_key",
-                                                                (ev.modifiers.control ? "CTRL+" : "") +
-                                                                (ev.modifiers.alt ? "ALT+" : "") +
-                                                                (ev.modifiers.shift ? "SHIFT+" : "") +
-                                                                (ev.modifiers.meta ? "SUPER+" : "") +
-                                                                ev.text
-                                                            );
-                                                        }
+                                                    if (!root.recording_shortcut) {
+                                                        return reject;
+                                                    }
+                                                    if (ev.text == Key.Escape && !ev.modifiers.control && !ev.modifiers.alt && !ev.modifiers.meta) {
+                                                        root.recording_shortcut = false;
+                                                        return accept;
+                                                    }
+                                                    if (!ev.repeat && ev.text != "") {
+                                                        root.recording_shortcut = false;
+                                                        root.update_rule_field(
+                                                            root.selected_rule,
+                                                            "record_key",
+                                                            (ev.modifiers.control ? "CTRL+" : "") +
+                                                            (ev.modifiers.alt ? "ALT+" : "") +
+                                                            (ev.modifiers.shift ? "SHIFT+" : "") +
+                                                            (ev.modifiers.meta ? "SUPER+" : "") +
+                                                            ev.text
+                                                        );
                                                     }
                                                     accept
                                                 }
@@ -847,8 +892,12 @@ export component PrecislideStudio inherits Window {
                                     color: Theme.text_muted;
                                     font-size: 12px;
                                 }
-                                for chip in root.discovered_targets: SurfaceCard {
+                                for chip in root.discovered_targets: Rectangle {
                                     height: 48px;
+                                    border-radius: 8px;
+                                    background: Theme.bg_well;
+                                    border-width: 1px;
+                                    border-color: Theme.border_subtle;
                                     HorizontalLayout {
                                         padding-left: 12px;
                                         padding-right: 12px;

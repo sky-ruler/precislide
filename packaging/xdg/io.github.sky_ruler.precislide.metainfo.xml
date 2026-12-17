@@ -32,6 +32,11 @@
   </provides>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.6.2" date="2026-12-17">
+      <description>
+        <p>Scoped Meson backend defines so unit tests compile cleanly everywhere, raised Studio contrast to WCAG AA, removed nested cards in rule lists, added keyboard accessibility to controls, added Bottom Edge pad zone and corner diagram support, and improved human-readable gesture labels.</p>
+      </description>
+    </release>
     <release version="0.6.1" date="2026-12-17">
       <description>
         <p>Fixed Meson unit test libevdev/libudev include resolution, fixed Fedora RPM MANDIR packaging, dynamically bound Studio footer version, and expanded CI RPM verification.</p>

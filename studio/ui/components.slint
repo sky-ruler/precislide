@@ -16,21 +16,28 @@ export component PillButton inherits Rectangle {
     in property <bool> selected: false;
     in property <bool> danger: false;
     in property <bool> compact: false;
+    in property <bool> enabled: true;
     callback clicked();
 
     height: root.compact ? 28px : 32px;
     border-radius: 7px;
-    background: root.danger ? (ta.has-hover ? #EF444432 : Theme.red_tint)
-              : root.primary ? (ta.has-hover ? Theme.accent_hover : Theme.accent)
-              : root.selected ? Theme.accent_tint
-              : (ta.has-hover ? Theme.bg_card_hover : Theme.bg_well);
+    opacity: root.enabled ? 1.0 : 0.45;
+    background: !root.enabled ? Theme.bg_well
+              : root.danger ? (ta.pressed ? #EF444448 : (ta.has-hover ? #EF444432 : Theme.red_tint))
+              : root.primary ? (ta.pressed ? #3B66E0 : (ta.has-hover ? Theme.accent_hover : Theme.accent))
+              : root.selected ? (ta.pressed ? #4F7DFF38 : Theme.accent_tint)
+              : (ta.pressed ? #2D323D : (ta.has-hover ? Theme.bg_card_hover : Theme.bg_well));
     border-width: 1px;
     border-color: root.danger ? #EF444488
                 : root.primary ? Theme.accent
                 : root.selected ? Theme.accent_border
                 : Theme.border_subtle;
-    animate background { duration: 100ms; }
-    animate border-color { duration: 100ms; }
+    animate background { duration: 90ms; }
+    animate border-color { duration: 90ms; }
+
+    accessible-role: AccessibleRole.button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
 
     HorizontalLayout {
         padding-left: root.compact ? 10px : 13px;
@@ -49,8 +56,9 @@ export component PillButton inherits Rectangle {
     }
 
     ta := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { if (root.enabled) { root.clicked(); } }
     }
 }
 
@@ -61,43 +69,58 @@ export component FlatSwitch inherits Rectangle {
 
     height: 28px;
     background: transparent;
+    accessible-role: AccessibleRole.switch;
+    accessible-checked: root.checked;
+    accessible-label: root.label;
 
-    HorizontalLayout {
-        spacing: 10px;
-        alignment: root.label == "" ? center : space-between;
-        if root.label != "": Text {
-            text: root.label;
-            color: Theme.text_primary;
-            font-size: 12px;
-            vertical-alignment: center;
+    fs := FocusScope {
+        key-pressed(ev) => {
+            if (ev.text == Key.Space || ev.text == Key.Return) {
+                root.checked = !root.checked;
+                root.toggled(root.checked);
+                return accept;
+            }
+            reject
         }
-        track := Rectangle {
-            width: 38px;
-            height: 20px;
-            y: (parent.height - self.height) / 2;
-            border-radius: 10px;
-            background: root.checked ? Theme.accent : #2B2F3A;
-            border-width: 1px;
-            border-color: root.checked ? Theme.accent : Theme.border_strong;
-            animate background { duration: 130ms; }
 
-            Rectangle {
-                width: 14px;
-                height: 14px;
-                y: 2px;
-                x: root.checked ? 20px : 2px;
-                border-radius: 7px;
-                background: #FFFFFF;
-                animate x { duration: 140ms; easing: ease-out-quad; }
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: root.label == "" ? center : space-between;
+            if root.label != "": Text {
+                text: root.label;
+                color: Theme.text_primary;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+            track := Rectangle {
+                width: 38px;
+                height: 20px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 10px;
+                background: root.checked ? Theme.accent : (sw_ta.has-hover ? #343946 : #2B2F3A);
+                border-width: fs.has-focus ? 1.5px : 1px;
+                border-color: fs.has-focus ? #A5BDFF : (root.checked ? Theme.accent : Theme.border_strong);
+                animate background { duration: 130ms; }
+
+                Rectangle {
+                    width: 14px;
+                    height: 14px;
+                    y: 2px;
+                    x: root.checked ? 20px : 2px;
+                    border-radius: 7px;
+                    background: #FFFFFF;
+                    animate x { duration: 140ms; easing: ease-out-quad; }
+                }
             }
         }
-    }
 
-    TouchArea {
-        mouse-cursor: pointer;
-        clicked => {
-            root.checked = !root.checked;
-            root.toggled(root.checked);
+        sw_ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                fs.focus();
+                root.checked = !root.checked;
+                root.toggled(root.checked);
+            }
         }
     }
 }
@@ -368,8 +391,19 @@ export component TrackpadDiagram inherits Rectangle {
         stroke-width: 2px;
         commands: "M 32 72 L 54 54 M 32 72 L 38 62 M 32 72 L 42 74 M 108 28 L 86 46 M 108 28 L 102 38 M 108 28 L 98 26";
     }
+    if root.gtype == "rotate": Path {
+        width: 120px;
+        height: 100px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        viewbox-width: 120;
+        viewbox-height: 100;
+        stroke: #4F7DFF66;
+        stroke-width: 2px;
+        commands: "M 32 50 A 28 28 0 1 1 60 78 M 32 38 L 32 50 L 44 50";
+    }
 
-    // Fingertip array (1..5 dots spaced naturally)
+    // Fingertip array (1..5 dots spaced naturally, positioned onto selected edge or corner)
     for i in [0, 1, 2, 3, 4]: Rectangle {
         visible: i < root.fingers;
         width: 18px;
@@ -380,14 +414,17 @@ export component TrackpadDiagram inherits Rectangle {
         border-color: #C7D7FE;
 
         property <float> spread_idx: i - (root.fingers - 1) / 2.0;
-        property <length> cx_base: root.zone == "right_edge" ? parent.width - 20px
-                                 : root.zone == "left_edge" ? 20px
+        property <length> cx_base: (root.zone == "right_edge" || root.zone == "top_right_corner" || root.zone == "bottom_right_corner") ? parent.width - 20px
+                                 : (root.zone == "left_edge" || root.zone == "top_left_corner" || root.zone == "bottom_left_corner") ? 20px
                                  : parent.width / 2;
+        property <length> cy_base: (root.zone == "top_edge" || root.zone == "top_left_corner" || root.zone == "top_right_corner") ? 22px
+                                 : (root.zone == "bottom_edge" || root.zone == "bottom_left_corner" || root.zone == "bottom_right_corner") ? parent.height - 24px
+                                 : parent.height / 2;
         x: cx_base + spread_idx * 24px - 9px;
-        y: (parent.height / 2) - 9px + (i == 0 || i == 4 ? 5px : (i == 1 || i == 3 ? -3px : -6px));
+        y: cy_base - 9px + (i == 0 || i == 4 ? 5px : (i == 1 || i == 3 ? -3px : -6px));
 
         // Tap ripple halo
-        if root.gtype == "tap" || root.gtype == "double_tap" || root.gtype == "hold" || root.gtype == "tap_hold": Rectangle {
+        if root.gtype == "tap" || root.gtype == "double_tap" || root.gtype == "triple_tap" || root.gtype == "click" || root.gtype == "hold" || root.gtype == "tap_hold": Rectangle {
             x: -5px; y: -5px;
             width: 28px; height: 28px;
             border-radius: 14px;

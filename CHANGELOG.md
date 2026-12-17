@@ -12,6 +12,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Golden hardware trace corpus + `libFuzzer` CI targets + `1,000x` `SIGHUP` leak soak gate
 - Multi-distro `.deb`, `.rpm`, `APKBUILD`, `flake.nix`, and standalone `precislide-studio` release artifacts
 
+## [0.6.2] - 2026-12-17
+
+### Fixed & Improved
+- **Meson backend macro scoping (`meson.build`)**: Scoped `-DPRECISLIDE_HAVE_*` flags strictly to `precislided` via `c_args: backend_c_args` instead of project-wide globals so standalone unit tests (`test_curve`, `test_config`, `test_input`, `test_ipc_v2`) never fail on split-distro headers.
+- **Impeccable UI & Accessibility Pass (`studio/ui/theme.slint`, `studio/ui/components.slint`, `studio/ui/main.slint`, `studio/src/main.rs`)**:
+  - Upgraded `text_muted` (`#8D95A5`) to pass WCAG AA contrast (`>= 5.3:1`) across card and canvas surfaces.
+  - Replaced nested card wrappers in the Gesture List and Per-App Discovery panels with crisp hairline-bordered flat rows featuring smooth hover and selection highlights.
+  - Added full Slint `AccessibleRole` roles, disabled/pressed button feedback, and keyboard focus (`Space`/`Return`) toggles on switches; fixed shortcut recorder `Escape` cancellation and non-recording `reject` forwarding.
+  - Rendered human-readable rule headlines (`3-Finger Horizontal Swipe`, `1-Finger Right Edge Slide`) via `gesture_summary()`, added `Bottom Edge` pad selection, updated `TrackpadDiagram` coordinates for all edges/corners and `rotate`, and added interactive empty-state CTAs and Rust unit tests (`cargo test`).
+
 ## [0.6.1] - 2026-12-17
 
 ### Fixed & Improved
