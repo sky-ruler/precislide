@@ -1,5 +1,5 @@
 project('precislide', 'c',
-  version: '0.6.3',
+  version: '0.6.4',
   license: 'MIT',
   default_options: [
     'c_std=c11',

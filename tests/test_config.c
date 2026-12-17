@@ -150,7 +150,7 @@ int main(void) {
     assert(fp != NULL);
     fprintf(fp, "mode = \"ipc_only\"\n[smoothness]\nfilter = \"none\"\n");
     fclose(fp);
-    for (int iter = 0; iter < 50; iter++) {
+    for (int iter = 0; iter < 500; iter++) {
         PrecislideConfig ic;
         assert(ps_config_load(&ic, ipc_cfg, 1) == 0);
         assert(ic.mode == PS_MODE_IPC_ONLY && ic.gesture_count == 0);

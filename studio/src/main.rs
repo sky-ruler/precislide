@@ -472,13 +472,20 @@ fn main() -> Result<(), slint::PlatformError> {
                         {
                             r.direction = "any".into();
                         } else if r.gtype == "pinch"
-                            && (r.direction == "any" || r.direction == "up_down")
+                            && !matches!(r.direction.as_str(), "in_out" | "in" | "out")
                         {
                             r.direction = "in_out".into();
                         } else if r.gtype == "rotate"
-                            && (r.direction == "any" || r.direction == "up_down")
+                            && !matches!(r.direction.as_str(), "cw_ccw" | "cw" | "ccw")
                         {
                             r.direction = "cw_ccw".into();
+                        } else if r.gtype == "swipe"
+                            && matches!(
+                                r.direction.as_str(),
+                                "in_out" | "in" | "out" | "cw_ccw" | "cw" | "ccw"
+                            )
+                        {
+                            r.direction = "up_down".into();
                         }
                     }
                     "direction" => r.direction = v,
@@ -537,7 +544,17 @@ fn main() -> Result<(), slint::PlatformError> {
         let tx = cmd_tx.clone();
         let ui_weak = ui.as_weak();
         ui.on_toggle_dry_run(move |enabled| {
-            let _ = tx.send(StudioCmd::SetDryRun(enabled));
+            let want_telem = ui_weak
+                .upgrade()
+                .map(|u| {
+                    u.get_active_tab() == 2
+                        || (u.get_active_tab() == 3 && u.get_calibration_expanded())
+                })
+                .unwrap_or(true);
+            let _ = tx.send(StudioCmd::SetSubscribe {
+                telemetry: want_telem,
+                dry_run: enabled,
+            });
             if let Some(u) = ui_weak.upgrade() {
                 u.set_status_banner(if enabled {
                     "Dry-Run Sandbox Active (live changes paused)".into()
@@ -846,13 +863,25 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
-    // 16ms Telemetry Drain
+    // 16ms Telemetry Drain + on-demand telemetry toggle
     let poll_timer = Timer::default();
+    let prev_telem = Rc::new(RefCell::new(false));
     {
         let ui_weak = ui.as_weak();
         let st = state.clone();
+        let tx = cmd_tx.clone();
+        let prev_t = prev_telem.clone();
         poll_timer.start(TimerMode::Repeated, Duration::from_millis(16), move || {
             let Some(u) = ui_weak.upgrade() else { return };
+            let want_telem = u.get_active_tab() == 2
+                || (u.get_active_tab() == 3 && u.get_calibration_expanded());
+            if want_telem != *prev_t.borrow() {
+                *prev_t.borrow_mut() = want_telem;
+                let _ = tx.send(StudioCmd::SetSubscribe {
+                    telemetry: want_telem,
+                    dry_run: u.get_dry_run(),
+                });
+            }
             let mut last_frame = None;
 
             while let Ok(ev) = ev_rx.try_recv() {
@@ -880,6 +909,9 @@ fn main() -> Result<(), slint::PlatformError> {
                         u.set_mpris_players(t.mpris.into());
                         if let Some(first_pad) = t.touchpads.first() {
                             u.set_touchpad_name(first_pad.name.clone().into());
+                            if first_pad.h_mm > 1.0 && first_pad.w_mm > 1.0 {
+                                u.set_pad_aspect((first_pad.w_mm / first_pad.h_mm).clamp(1.1, 2.2));
+                            }
                         }
                         let mut chips = Vec::new();
                         for m in t.monitors {
@@ -996,8 +1028,12 @@ fn main() -> Result<(), slint::PlatformError> {
             Duration::from_millis(1500),
             move || {
                 if let Some(u) = ui_weak.upgrade() {
-                    if u.get_active_tab() == 1 || u.get_active_tab() == 3 {
+                    let tab = u.get_active_tab();
+                    if tab == 1 || tab == 3 {
                         let _ = tx.send(StudioCmd::ProbeTargets);
+                    }
+                    if tab == 3 {
+                        u.set_snapshot_active(has_active_snapshot());
                     }
                 }
             },

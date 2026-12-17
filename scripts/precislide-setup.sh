@@ -396,6 +396,7 @@ restore_or_remove() {
 }
 
 cmd_revert() {
+    local defer_reload="${1:-0}"
     if [[ ! -d "${BASELINE_DIR}" || ! -f "${BASELINE_DIR}/meta.env" ]]; then
         echo "No baseline snapshot found at ${BASELINE_DIR}; nothing to revert." >&2
         exit 1
@@ -405,10 +406,10 @@ cmd_revert() {
     source "${BASELINE_DIR}/meta.env"
 
     if systemd_user_available; then
-        if [[ "${PRECISLIDE_WAS_ACTIVE:-0}" == "0" ]]; then
+        if [[ "${PRECISLIDE_WAS_ACTIVE:-0}" == "0" || "${defer_reload}" == "1" ]]; then
             systemctl --user stop precislided.service >/dev/null 2>&1 || true
         fi
-        if [[ "${PRECISLIDE_WAS_ENABLED:-0}" == "0" ]]; then
+        if [[ "${PRECISLIDE_WAS_ENABLED:-0}" == "0" || "${defer_reload}" == "1" ]]; then
             systemctl --user disable precislided.service >/dev/null 2>&1 || true
         fi
     fi
@@ -448,18 +449,22 @@ cmd_revert() {
     restore_or_remove "completions/_precislide" "${PREFIX}/share/zsh/site-functions/_precislide"
     restore_or_remove "completions/precislide.fish" "${PREFIX}/share/fish/vendor_completions.d/precislide.fish"
 
-    refresh_desktop_caches
+    if [[ "${defer_reload}" != "1" ]]; then
+        refresh_desktop_caches
+        if systemd_user_available; then
+            systemctl --user daemon-reload
+            if [[ "${PRECISLIDE_WAS_ACTIVE:-0}" == "1" ]]; then
+                systemctl --user restart precislided.service >/dev/null 2>&1 || true
+            fi
+        fi
+    fi
 
     if systemd_user_available; then
-        systemctl --user daemon-reload
         if [[ "${LEGACY_ENABLED:-0}" == "1" ]]; then
             systemctl --user enable gesture-sliderd.service >/dev/null 2>&1 || true
         fi
         if [[ "${LEGACY_ACTIVE:-0}" == "1" ]]; then
             systemctl --user start gesture-sliderd.service >/dev/null 2>&1 || true
-        fi
-        if [[ "${PRECISLIDE_WAS_ACTIVE:-0}" == "1" ]]; then
-            systemctl --user restart precislided.service >/dev/null 2>&1 || true
         fi
     fi
 
@@ -487,7 +492,7 @@ cmd_uninstall() {
 
     # Restore baseline if user had a snapshot (recovers prior desktop services/configs losslessly)
     if [[ -d "${BASELINE_DIR}" && -f "${BASELINE_DIR}/meta.env" ]]; then
-        cmd_revert
+        cmd_revert 1
     fi
 
     if systemd_user_available; then

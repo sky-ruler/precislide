@@ -12,6 +12,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Golden hardware trace corpus + `libFuzzer` CI targets + `1,000x` `SIGHUP` leak soak gate
 - Multi-distro `.deb`, `.rpm`, `APKBUILD`, `flake.nix`, and standalone `precislide-studio` release artifacts
 
+## [0.6.4] - 2026-12-17
+
+### Performance, UX & Reliability
+- **On-Demand Stream Telemetry & Reconnect Hardening (`studio/src/ipc_client.rs`, `studio/src/main.rs`)**: Subscribed to high-frequency touchpad point JSON frames only when the user opens Live Touch Test or Hardware Calibration, detected broken IPC writes immediately for seamless daemon reconnects, and computed `pad_aspect` from live millimeter hardware dimensions (`w_mm / h_mm`).
+- **Context-Filtered Motion Directions (`studio/ui/main.slint`, `studio/src/main.rs`)**: Filtered Inspector direction chips specifically per `swipe` (`Up/Down`, `Left/Right`, `Up`, `Down`, `Left`, `Right`, `Any`), `pinch` (`In & Out`, `Pinch In`, `Spread Out`), and `rotate` (`CW & CCW`, `Clockwise`, `Counter-CW`) with automatic direction normalization when switching motion types.
+- **Single-Pass Atomic Uninstall (`scripts/precislide-setup.sh`) & Config Leak Soak (`tests/test_config.c`)**: Eliminated duplicate `systemctl --user daemon-reload` / cache updates during `precislide uninstall`, and ran `500x` `config_load` + `validate` iterations under `ASan+UBSan`.
+
 ## [0.6.3] - 2026-12-17
 
 ### Performance & Reliability

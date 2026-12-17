@@ -139,7 +139,7 @@ pub enum DaemonEvent {
 
 #[derive(Clone, Debug)]
 pub enum StudioCmd {
-    SetDryRun(bool),
+    SetSubscribe { telemetry: bool, dry_run: bool },
     ProbeTargets,
     Reload,
 }
@@ -165,6 +165,7 @@ pub fn spawn_ipc_worker() -> (Sender<StudioCmd>, Receiver<DaemonEvent>) {
     let (ev_tx, ev_rx) = mpsc::channel::<DaemonEvent>();
 
     thread::spawn(move || {
+        let mut telemetry = false;
         let mut dry_run = false;
         loop {
             let path = stream_socket_path();
@@ -172,13 +173,20 @@ pub fn spawn_ipc_worker() -> (Sender<StudioCmd>, Receiver<DaemonEvent>) {
                 Ok(mut stream) => {
                     let _ = ev_tx.send(DaemonEvent::Connected(true));
                     let _ = stream.set_read_timeout(Some(Duration::from_millis(60)));
-                    let _ = writeln!(stream, "{{\"op\":\"hello\"}}");
-                    let _ = writeln!(stream, "{{\"op\":\"probe_targets\"}}");
-                    let _ = writeln!(
-                        stream,
-                        "{{\"op\":\"subscribe\",\"telemetry\":true,\"dry_run\":{}}}",
-                        if dry_run { "true" } else { "false" }
-                    );
+                    if writeln!(stream, "{{\"op\":\"hello\"}}").is_err()
+                        || writeln!(stream, "{{\"op\":\"probe_targets\"}}").is_err()
+                        || writeln!(
+                            stream,
+                            "{{\"op\":\"subscribe\",\"telemetry\":{},\"dry_run\":{}}}",
+                            if telemetry { "true" } else { "false" },
+                            if dry_run { "true" } else { "false" }
+                        )
+                        .is_err()
+                    {
+                        let _ = ev_tx.send(DaemonEvent::Connected(false));
+                        thread::sleep(Duration::from_millis(800));
+                        continue;
+                    }
 
                     let Ok(reader_stream) = stream.try_clone() else {
                         let _ = ev_tx.send(DaemonEvent::Connected(false));
@@ -189,23 +197,34 @@ pub fn spawn_ipc_worker() -> (Sender<StudioCmd>, Receiver<DaemonEvent>) {
                     let mut line = String::new();
 
                     loop {
+                        let mut write_failed = false;
                         while let Ok(cmd) = cmd_rx.try_recv() {
-                            match cmd {
-                                StudioCmd::SetDryRun(d) => {
+                            let res = match cmd {
+                                StudioCmd::SetSubscribe {
+                                    telemetry: t,
+                                    dry_run: d,
+                                } => {
+                                    telemetry = t;
                                     dry_run = d;
-                                    let _ = writeln!(
+                                    writeln!(
                                         stream,
-                                        "{{\"op\":\"subscribe\",\"telemetry\":true,\"dry_run\":{}}}",
+                                        "{{\"op\":\"subscribe\",\"telemetry\":{},\"dry_run\":{}}}",
+                                        if telemetry { "true" } else { "false" },
                                         if dry_run { "true" } else { "false" }
-                                    );
+                                    )
                                 }
                                 StudioCmd::ProbeTargets => {
-                                    let _ = writeln!(stream, "{{\"op\":\"probe_targets\"}}");
+                                    writeln!(stream, "{{\"op\":\"probe_targets\"}}")
                                 }
-                                StudioCmd::Reload => {
-                                    let _ = writeln!(stream, "{{\"op\":\"reload\"}}");
-                                }
+                                StudioCmd::Reload => writeln!(stream, "{{\"op\":\"reload\"}}"),
+                            };
+                            if res.is_err() {
+                                write_failed = true;
+                                break;
                             }
+                        }
+                        if write_failed {
+                            break;
                         }
 
                         line.clear();
@@ -244,7 +263,12 @@ pub fn spawn_ipc_worker() -> (Sender<StudioCmd>, Receiver<DaemonEvent>) {
                 Err(_) => {
                     let _ = ev_tx.send(DaemonEvent::Connected(false));
                     while let Ok(cmd) = cmd_rx.try_recv() {
-                        if let StudioCmd::SetDryRun(d) = cmd {
+                        if let StudioCmd::SetSubscribe {
+                            telemetry: t,
+                            dry_run: d,
+                        } = cmd
+                        {
+                            telemetry = t;
                             dry_run = d;
                         }
                     }

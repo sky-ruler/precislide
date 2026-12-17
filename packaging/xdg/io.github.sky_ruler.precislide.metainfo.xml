@@ -32,6 +32,11 @@
   </provides>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.6.4" date="2026-12-17">
+      <description>
+        <p>Enabled on-demand telemetry subscription to avoid idle frame serialization, added broken-pipe socket auto-reconnect and dynamic touchpad aspect scaling in Studio, context-filtered direction pickers per motion type, removed duplicate uninstall daemon-reloads, and added 500x config parse/validate leak-soak testing.</p>
+      </description>
+    </release>
     <release version="0.6.3" date="2026-12-17">
       <description>
         <p>Enabled sub-1% continuous PipeWire/PulseAudio hardware volume scaling and 60 Hz OSD pacing to eliminate fast-swipe Plasma OSD jitter, fixed InputActions hybrid coexistence to prevent duplicate gesture triggers, wired Studio Engine Mode switching, and added source-repo persistence plus pre-swap tests in precislide update.</p>

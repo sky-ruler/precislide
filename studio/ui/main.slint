@@ -89,7 +89,7 @@ export component PrecislideStudio inherits Window {
     in-out property <bool> confirm_uninstall_open: false;
 
     // Live daemon & update telemetry
-    in-out property <string> app_version: "0.6.3";
+    in-out property <string> app_version: "0.6.4";
     in-out property <bool> daemon_connected: false;
     in-out property <string> daemon_version: "offline";
     in-out property <string> daemon_mode: "auto";
@@ -649,7 +649,7 @@ export component PrecislideStudio inherits Window {
                                             }
                                         }
 
-                                        if root.sel_gtype == "swipe" || root.sel_gtype == "pinch" || root.sel_gtype == "rotate": VerticalLayout {
+                                        if root.sel_gtype == "swipe": VerticalLayout {
                                             spacing: 4px;
                                             Text { text: "Direction"; color: Theme.text_secondary; font-size: 11px; }
                                             HorizontalLayout {
@@ -663,9 +663,35 @@ export component PrecislideStudio inherits Window {
                                             }
                                             HorizontalLayout {
                                                 spacing: 4px;
-                                                for d in ["left", "right", "in_out", "cw_ccw", "any"]: PillButton {
+                                                for d in ["left", "right", "any"]: PillButton {
                                                     compact: true;
-                                                    label: d == "in_out" ? "Pinch" : d == "cw_ccw" ? "Rotate" : d;
+                                                    label: d == "any" ? "Any" : d;
+                                                    selected: root.sel_direction == d;
+                                                    clicked => { root.update_rule_field(root.selected_rule, "direction", d); }
+                                                }
+                                            }
+                                        }
+                                        if root.sel_gtype == "pinch": VerticalLayout {
+                                            spacing: 4px;
+                                            Text { text: "Pinch Direction"; color: Theme.text_secondary; font-size: 11px; }
+                                            HorizontalLayout {
+                                                spacing: 4px;
+                                                for d in ["in_out", "in", "out"]: PillButton {
+                                                    compact: true;
+                                                    label: d == "in_out" ? "In & Out" : d == "in" ? "Pinch In" : "Spread Out";
+                                                    selected: root.sel_direction == d;
+                                                    clicked => { root.update_rule_field(root.selected_rule, "direction", d); }
+                                                }
+                                            }
+                                        }
+                                        if root.sel_gtype == "rotate": VerticalLayout {
+                                            spacing: 4px;
+                                            Text { text: "Rotation Direction"; color: Theme.text_secondary; font-size: 11px; }
+                                            HorizontalLayout {
+                                                spacing: 4px;
+                                                for d in ["cw_ccw", "cw", "ccw"]: PillButton {
+                                                    compact: true;
+                                                    label: d == "cw_ccw" ? "CW & CCW" : d == "cw" ? "Clockwise" : "Counter-CW";
                                                     selected: root.sel_direction == d;
                                                     clicked => { root.update_rule_field(root.selected_rule, "direction", d); }
                                                 }
