@@ -20,8 +20,8 @@ Existing Linux touchpad gesture tools (`InputActions`, `libinput-gestures`, `fus
 3. **Precision Velocity Gain Curve**: Map physical/normalized finger speed smoothly from **micro-precision** (`~1%` fine adjustment during slow glides) to **single-flick range** (`0–100%` or `100–0%` in one fast swipe) via a continuous monotonic $C^1$ cubic smoothstep function, backed by a fractional floating accumulator so micro-movements are never lost to integer rounding.
 4. **Universal Linux Compatibility**: Modular plugin/adapter layers with ordered auto-detection so one codebase supports Arch/CachyOS, Debian/Ubuntu, Fedora, openSUSE, Void, Alpine, Gentoo, NixOS — across Wayland & X11, systemd & non-systemd init systems, and every major DE/WM.
 5. **Coexistence First, Standalone Capable**:
-   - **Trigger-Assisted Mode**: Let the user's preferred gesture engine (`InputActions`, `libinput-gestures`, `fusuma`, `touchegg`, Hyprland/Sway) own 3-finger navigation, pinches, and taps while `precislide` handles only the continuous slider lifecycle (`start`/`stop`).
-   - **Standalone Mode (Planned)**: Built-in passive `evdev` multi-finger directional classifier so bare window managers and minimal installs work without external gesture daemons.
+   - **Trigger-Assisted & IPC-Only Mode**: Let the user's preferred gesture engine (`InputActions`, `libinput-gestures`, `fusuma`, `touchegg`, Hyprland/Sway) own discrete shortcuts while `precislide` handles continuous sliders cleanly (`mode = "ipc_only"` or `mode = "hybrid"`).
+   - **Standalone Mode (Implemented)**: Built-in passive `evdev` multi-finger classifier (`1`–`5` fingers) so bare compositors and everyday desktop installs work with zero external gesture daemons.
 6. **Zero-Collision, Crash-Proof Reliability & Peak Efficiency**:
    - Single-instance `flock()`, active-device/gesture mutual exclusion (`rearm_after_zero`), peer-daemon conflict detection (`--doctor`), `SIGPIPE` immunity, bounded exponential reconnects, `0.0%` idle CPU (`poll(..., -1)`), zero-malloc hot loops, and `< 0.50 ms` p99 frame latency.
 
@@ -29,11 +29,11 @@ Existing Linux touchpad gesture tools (`InputActions`, `libinput-gestures`, `fus
 
 ### In Scope
 - Continuous multi-finger touchpad sliders with adaptive One-Euro smoothing, native device-resolution fractional dispatch, and optional perceptual (dB / gamma) scaling & momentum coasting:
-  - System audio output volume & mute-unmute recovery (`0–100%`, configurable up to `150%`)
+  - System audio output volume, microphone gain, active-app PipeWire stream routing, and mute-unmute recovery (`0–100%`, configurable up to `150%`)
   - Built-in panel backlight (`KDE PowerDevil`, `GNOME Power`, `systemd-logind`, `sysfs`)
-  - External monitor brightness (`libddcutil` async) — planned
-  - Keyboard backlight, microphone gain, zoom/scroll scrubbing, custom user targets — planned
-- Built-in standalone multitouch classifier (`v0.3` spec: `docs/V03_UNIVERSAL_SPEC.md`) supporting customizable `[[gesture]]` rules across all `(tap, double_tap, click, swipe, pinch)` x `(2, 3, 4, 5 fingers)` x `(all directions)` combinations, paired with universal `uinput`, `MPRIS2`, `D-Bus`, and async `exec` actions
+  - External monitor brightness (`libddcutil` async) and keyboard backlight (`UPower` / `sysfs`)
+  - Media timeline scrub, smooth page/app zoom (`Ctrl+Plus`/`Ctrl+Minus`), and custom FIFO/UNIX target streams
+- Built-in standalone multitouch classifier (`1`–`5` fingers) supporting customizable `[[gesture]]` rules across `(swipe, tap, double_tap, triple_tap, hold, tap_hold, pinch, rotate, click)` and edge/corner zones, paired with virtual `/dev/uinput`, `MPRIS2`, and async shell actions + **`precislide-studio` (Rust + Slint)** desktop configurator
 - Multi-device & hotplug support (`i2c-hid`, `psmouse`, Apple `bcm5974` / Magic Trackpad)
 - Physical `units/mm` calibration (`input_absinfo.resolution`) with normalized pad-fraction fallback
 - Full user customization (`~/.config/precislide/config.toml`) and companion desktop gesture presets (`presets/`)

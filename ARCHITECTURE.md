@@ -85,62 +85,39 @@ For each `SYN_REPORT` frame with elapsed monotonic interval $\Delta t$ clamped t
 
 ---
 
-## 3. Target Modular Code Structure (v0.2 Implemented -> v0.3+ Target)
+## 3. Repository & Module Structure (`v0.6+`)
 
-*(See [docs/TECH_STACK_AND_STRUCTURE.md](docs/TECH_STACK_AND_STRUCTURE.md) for the complete long-term directory layout, strict downward module dependency DAG, zero-malloc hot path rules, and Meson/Makefile build architecture.)*
+*(See [docs/TECH_STACK_AND_STRUCTURE.md](docs/TECH_STACK_AND_STRUCTURE.md) for module dependency rules and build architecture.)*
 
-Current `v0.2.0` active modules:
 ```text
 precislide/
-├── include/           # Shared core, curve, config, input, ipc, backend interfaces
+├── include/precislide/ # Shared types, core curve/filter/worker, config, input, gesture, actions, ipc, backends
 ├── src/
-│   ├── core/          # log.c, curve.c (cubic smoothstep + mm/s normalization)
-│   ├── config/        # XDG config.toml loader (~/.config/precislide/config.toml)
-│   ├── input/         # evdev capability discovery, inotify hotplug, MT slot centroid
-│   ├── ipc/           # AF_UNIX SOCK_DGRAM server (start/stop/status/reload/ping)
+│   ├── core/           # log.c, curve.c (cubic smoothstep/exponential/piecewise + mm/s), filter.c (One-Euro), worker.c (eventfd)
+│   ├── config/         # XDG config.toml loader & validator (~/.config/precislide/config.toml)
+│   ├── input/          # evdev capability discovery, libudev/inotify hotplug, MT slot centroid & geometry
+│   ├── gesture/        # classifier.c & matcher.c (1F-5F swipe, tap, 2x/3x tap, hold, tap_hold, pinch, rotate, zones)
+│   ├── actions/        # uinput_device.c, mpris.c, exec_custom.c (virtual keys/mouse buttons, media, custom streams)
+│   ├── ipc/            # AF_UNIX SOCK_DGRAM (precislide.sock) + SOCK_STREAM JSON v2 (precislide-ctl.sock)
 │   ├── backends/
-│   │   ├── audio/     # pulse, alsa, none
-│   │   ├── bright/    # kde, gnome, logind, sysfs, none
-│   │   └── osd/       # kde, gnome, notify, none
-│   ├── daemon/        # main.c (poll loop, watchdogs, --probe, --list-devices)
-│   ├── ctl/           # precislide-ctl thin CLI
-│   └── prototype/     # Initial v0.1 reference source (to retire in v0.3)
-├── presets/           # InputActions, Hyprland, libinput-gestures, fusuma, config.toml.example
-├── packaging/         # systemd, OpenRC, runit, udev rules, Arch PKGBUILD
-└── tests/             # Unit tests (test_curve, test_config, test_input)
+│   │   ├── ctx/        # Hyprland, Sway, Niri, KDE KWin, GNOME Shell, X11 focus + UPower/ACPI power & lid
+│   │   ├── audio/      # libpipewire-0.3 (incl. per-app streams), libpulse, alsa, registry
+│   │   ├── bright/     # kde, gnome, logind, ddc (libddcutil async), kbd (UPower/sysfs), sysfs, registry
+│   │   └── osd/        # kde, gnome, notify, registry
+│   ├── daemon/         # main.c (poll loop, 60Hz OSD pacing, watchdogs, --doctor/--probe/--bench/--monitor)
+│   └── ctl/            # precislide-ctl thin CLI
+├── studio/             # Rust + Slint 1.19 desktop studio (Gestures, Per-App Rules, Touch Test, Updates & Calibration)
+├── presets/            # InputActions, Hyprland, libinput-gestures, fusuma, config.toml.example
+├── scripts/            # install.sh, precislide-cli.sh (`precislide`), precislide-setup.sh, package-deb.sh, package-rpm.sh
+├── packaging/          # systemd, OpenRC, runit, udev, arch PKGBUILD, XDG icon/desktop/metainfo, manpages, completions
+└── tests/              # Unit & E2E tests (test_curve, test_config, test_input, test_ipc_v2, test_everyday_user.sh)
 ```
 
-### Clean Backend Interface Contracts (Planned)
+### `v0.2`–`v0.6` Dual-Socket IPC (`precislide.sock` + `precislide-ctl.sock`)
+- **Control Datagram (`$XDG_RUNTIME_DIR/precislide.sock`, `SOCK_DGRAM`)**:
+  - `start <target> [arg] [dir=-1|1]` (compatible with `start vol` / `start bright` / `stop`)
+  - `status`, `targets`, `explain`, `profile <name>`, `reload`, `ping`
+- **Studio Streaming JSON (`$XDG_RUNTIME_DIR/precislide-ctl.sock`, `SOCK_STREAM`)**:
+  - `{"op":"hello"}`, `{"op":"probe_targets"}`, `{"op":"subscribe","telemetry":bool,"dry_run":bool}`, `{"op":"reload"}`
 
-Each subsystem exports a minimal vtable so backends are hot-swappable or compiled conditionally:
-
-```c
-typedef struct {
-    const char *name;
-    int  (*probe)(void *ctx);              /* 0 if supported in current environment */
-    int  (*fetch)(void *ctx, double *pct); /* Read current [0..100] */
-    int  (*apply)(void *ctx, int pct);     /* Apply [0..100] cleanly without forking */
-    void (*destroy)(void *ctx);
-} PrecislideBackend;
-```
-
-Auto-selection tries registered backends in priority order (configurable override `backend = "auto" | "<name>"`).
-
----
-
-## 4. Control Protocol Evolution
-
-### v0.1 Datagram Messages (`$XDG_RUNTIME_DIR/gesture-slider.sock`)
-- `start vol`
-- `start bright`
-- `stop`
-
-### v0.2+ Extensible Text / Key-Value Protocol (`$XDG_RUNTIME_DIR/precislide.sock`)
-- `start target=vol fingers=4 axis=y`
-- `start target=bright fingers=4 axis=x`
-- `start target=vol dir=-1` (directional hint / inversion)
-- `stop`
-- `status` (diagnostics JSON/text: active touchpad, detected resolution, active backends, last velocity)
-- `reload` (re-read config without dropping active connections)
-
-Backward compatibility with `start vol`, `start bright`, and `stop` will be preserved indefinitely.
+Backward compatibility with `start vol`, `start bright`, and `stop` is preserved indefinitely.

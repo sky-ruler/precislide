@@ -3,8 +3,8 @@
 Goal: **Zero hard lock-in** to any single Linux distribution, init system, display server, desktop environment, compositor, audio daemon, or touchpad vendor.
 
 Legend:
-- **Implemented (v0.1)**: Running and verified in the `src/prototype/` baseline.
-- **Planned (v0.2 / v0.3 / v0.4)**: Designed architecture target (see `ROADMAP.md`).
+- **Implemented (`v0.1`–`v0.6`)**: Built, tested, and shipping in the repository.
+- **Planned (`v0.7+` / `v1.0`)**: Future ecosystem additions (see `ROADMAP.md`).
 
 ---
 
@@ -22,7 +22,7 @@ Legend:
 **Permissions**:
 - Read-only passive access to `/dev/input/event*` via:
   - Membership in `input` group (standard across Arch/CachyOS, Debian/Ubuntu, Fedora, Void, Alpine), **or**
-  - Provided `udev` tag (`TAG+="uaccess"`) for active local seat user without manual group edits (planned in `packaging/udev/`).
+  - Provided `udev` tag (`TAG+="uaccess"`) in `packaging/udev/90-precislide.rules` for active local seat access without manual group edits (`sudo make install-udev`).
 
 ---
 
@@ -30,9 +30,9 @@ Legend:
 
 | Backend | Target Systems | Library / API | Status |
 | --- | --- | --- | --- |
-| **PulseAudio / PipeWire-Pulse** | PipeWire (`pipewire-pulse`), PulseAudio on Arch, CachyOS, Fedora, Ubuntu, Debian, openSUSE, Void | `libpulse` (`pa_threaded_mainloop`, `@DEFAULT_SINK@`, auto-unmute on raise) | **Implemented (v0.1)** |
-| **Native PipeWire** | PipeWire setups running without `pipewire-pulse` | `libpipewire-0.3` / WirePlumber default sink node | Planned (v0.2–v0.3) |
-| **ALSA Mixer** | Minimal X11/Wayland systems without PipeWire or PulseAudio (Alpine, Void, Devuan, Artix) | `libasound` (`snd_mixer_selem_*` Master/PCM) | **Implemented (v0.2)** |
+| **Native PipeWire** | Modern PipeWire setups (`master`, `mic`, `app_vol` per-stream routing) | `libpipewire-0.3` (`pw_thread_loop`, default sink & stream node cache) | **Implemented (v0.4+)** |
+| **PulseAudio / PipeWire-Pulse** | PipeWire (`pipewire-pulse`), PulseAudio on Arch, CachyOS, Fedora, Ubuntu, Debian, openSUSE, Void | `libpulse` (`pa_threaded_mainloop`, `@DEFAULT_SINK@`, auto-unmute on raise) | **Implemented (v0.1+)** |
+| **ALSA Mixer** | Minimal X11/Wayland systems without PipeWire or PulseAudio (Alpine, Void, Devuan, Artix) | `libasound` (`snd_mixer_selem_*` Master/PCM) | **Implemented (v0.2+)** |
 
 ---
 
@@ -46,7 +46,8 @@ Ordered auto-probe ensures instant zero-root adjustment everywhere:
 | 2 | **GNOME Settings Daemon** | GNOME Shell (Wayland & X11), Budgie | Session D-Bus `org.gnome.SettingsDaemon.Power.Screen` | **Implemented (v0.2)** |
 | 3 | **`systemd-logind`** | Hyprland, Sway, Niri, River, Wayfire, COSMIC, XFCE, LXQt, i3 (any systemd distro, zero `video` group needed) | System D-Bus `org.freedesktop.login1.Session.SetBrightness` | **Implemented (v0.2)** |
 | 4 | **Direct `sysfs`** | OpenRC / `runit` / `dinit` / Artix / Void / Alpine / Gentoo (non-systemd) | Direct persistent fd / write to `/sys/class/backlight/*/brightness` + `udev` `video` rule | **Implemented (v0.2)** |
-| 5 | **External Monitors (DDC/CI)** | Desktop monitors & docked laptops | `libddcutil` async worker thread | Planned (v0.4) |
+| 5 | **External Monitors (DDC/CI)** | Desktop monitors & docked laptops | `libddcutil` async worker thread (`bright_ext`) | **Implemented (v0.4+)** |
+| 6 | **Keyboard Backlight** | Laptop keyboard LEDs (`kbd_bright`) | `UPower.KbdBacklight` D-Bus + `/sys/class/leds/*::kbd_backlight` | **Implemented (v0.4+)** |
 
 ---
 
@@ -57,7 +58,7 @@ Ordered auto-probe ensures instant zero-root adjustment everywhere:
 | **KDE Plasma OSD** | KDE Plasma 5 & 6 | Session D-Bus `org.kde.osdService` (`volumeChanged`, PowerDevil auto-OSD) | **Implemented (v0.1)** |
 | **GNOME Shell OSD** | GNOME | Session D-Bus `org.gnome.Shell.ShowOSD` | **Implemented (v0.2)** |
 | **`org.freedesktop.Notifications`** | Mako, Dunst, SwayNC, XFCE Notifyd, MATE, Cinnamon, COSMIC | `libdbus-1` synchronous replace-ID + `value` int hint (progress bar) | **Implemented (v0.2)** |
-| **SwayOSD / Wob** | Hyprland, Sway, wlroots compositors | Persistent pipe / D-Bus / non-blocking socket | Planned (v0.3) |
+| **SwayOSD / Wob** | Hyprland, Sway, wlroots compositors | Persistent pipe / D-Bus / non-blocking socket | Planned (v0.7+) |
 | **Silent (`none`)** | Minimal / bar-driven setups (Waybar, Polybar, Eww) | Config `osd = "none"` | **Implemented (v0.2)** |
 
 ---
@@ -68,10 +69,10 @@ Ordered auto-probe ensures instant zero-root adjustment everywhere:
 
 | Environment | Integration Method | Status |
 | --- | --- | --- |
-| **KDE Plasma 6 Wayland** | `InputActions` preset (**Implemented v0.1**); `hybrid` / Standalone (v0.3) | **Implemented** |
-| **Hyprland / Sway / Niri / Wayfire / COSMIC** | `libinput-gestures` / Hyprland preset (**Implemented v0.2**); Built-in Standalone (v0.3) | **Presets v0.2 / Standalone v0.3** |
-| **GNOME (Wayland / X11)** | `libinput-gestures` / `fusuma` presets (**Implemented v0.2**); Standalone `uinput` (v0.3) | **Presets v0.2 / Standalone v0.3** |
-| **X11 Desktops (XFCE, i3, bspwm, Cinnamon, MATE)** | `libinput-gestures` / `fusuma` presets (**Implemented v0.2**); Standalone (v0.3) | **Presets v0.2 / Standalone v0.3** |
+| **KDE Plasma 6 Wayland** | `InputActions` preset + KWin D-Bus Scripting window focus + `standalone`/`hybrid`/`ipc_only` | **Implemented** |
+| **Hyprland / Sway / Niri** | Native socket/IPC focus watchers + built-in standalone `1F`–`5F` & `uinput` + presets | **Implemented** |
+| **GNOME (Wayland / X11)** | GNOME Shell D-Bus focus watcher + standalone `uinput` + presets | **Implemented** |
+| **X11 Desktops (XFCE, i3, bspwm, Cinnamon, MATE)** | Native X11/`_NET_WM` focus & `standalone` `uinput` + `libinput-gestures`/`fusuma` presets | **Implemented** |
 
 ---
 
@@ -79,6 +80,6 @@ Ordered auto-probe ensures instant zero-root adjustment everywhere:
 
 | Category | Targets | Packaging / Build Plan |
 | --- | --- | --- |
-| **Distros** | Arch, CachyOS, EndeavourOS, Debian, Ubuntu, Linux Mint, Pop!\_OS, Fedora, RHEL/CentOS, openSUSE, Void, Alpine (`musl`), Gentoo, NixOS, Silverblue/Bazzite | Portable C11 + `Makefile` (**Implemented v0.2**; CI covers Ubuntu/Arch/Fedora/Alpine `musl`); Meson + templated prefixes (v0.3) |
-| **Init Systems** | `systemd --user` (v0.1 provided), OpenRC, `runit`, `s6`, `dinit`, XDG `.desktop` autostart | Service templates under `packaging/` |
-| **Distro Packages** | Arch AUR `PKGBUILD`, `.deb`, `.rpm`, Nix flake, Void template, Alpine `APKBUILD` | Planned in v1.0 |
+| **Distros** | Arch, CachyOS, EndeavourOS, Debian, Ubuntu, Linux Mint, Pop!\_OS, Fedora, RHEL/CentOS, openSUSE, Void, Alpine (`musl`), Gentoo, NixOS, Silverblue/Bazzite | Portable C11 + `Makefile` + `Meson` (CI covers Ubuntu/Arch/Fedora/Alpine `musl`) |
+| **Init Systems** | `systemd --user`, OpenRC, `runit`, `s6`, `dinit`, XDG `.desktop` autostart | Service templates under `packaging/` |
+| **Distro Packages** | `.deb`, `.rpm` (`fc45` + debuginfo), standalone `precislide-studio`, Arch `PKGBUILD` | **Automated GitHub Releases (v0.6)**; Nix/Void/APK planned |
