@@ -32,6 +32,11 @@
   </provides>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.6.3" date="2026-12-17">
+      <description>
+        <p>Enabled sub-1% continuous PipeWire/PulseAudio hardware volume scaling and 60 Hz OSD pacing to eliminate fast-swipe Plasma OSD jitter, fixed InputActions hybrid coexistence to prevent duplicate gesture triggers, wired Studio Engine Mode switching, and added source-repo persistence plus pre-swap tests in precislide update.</p>
+      </description>
+    </release>
     <release version="0.6.2" date="2026-12-17">
       <description>
         <p>Scoped Meson backend defines so unit tests compile cleanly everywhere, raised Studio contrast to WCAG AA, removed nested cards in rule lists, added keyboard accessibility to controls, added Bottom Edge pad zone and corner diagram support, and improved human-readable gesture labels.</p>

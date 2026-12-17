@@ -12,6 +12,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Golden hardware trace corpus + `libFuzzer` CI targets + `1,000x` `SIGHUP` leak soak gate
 - Multi-distro `.deb`, `.rpm`, `APKBUILD`, `flake.nix`, and standalone `precislide-studio` release artifacts
 
+## [0.6.3] - 2026-12-17
+
+### Performance & Reliability
+- **Sub-1% PipeWire/PulseAudio smoothing & 60 Hz OSD pacing (`src/daemon/main.c`)**: Extracted shared `apply_audio_slider()` delivering continuous fractional `0.20%` hardware volume steps (`native_max = 65536`) and rate-limiting OSD D-Bus flushes (`>= 16ms` during motion + exact final value on release) so rapid `0 -> 100%` swipes never choke Plasma/GNOME OSD queues.
+- **IPC Dead-Zone Recovery (`src/daemon/main.c`)**: Removed the `quad_down`-only restriction on `PS_IPC_START` anchor delta recovery so 3F/5F external IPC triggers recover entry motion identically to 4F triggers.
+- **Collision-Free Coexistence (`src/config/config.c`, `scripts/precislide-setup.sh`)**: Prevented `ipc_only` configurations from injecting standalone 3F/4F default rules, defaulted InputActions-present installs to clean `ipc_only` slider delegation, persisted `source_repo` for `precislide update --from-source`, and enforced `make test` before swapping binaries during self-updates.
+- **Studio Engine Mode Switcher (`studio/ui/main.slint`, `studio/src/main.rs`)**: Exposed `[Auto | Standalone | Hybrid | IPC Only]` controls in System & Updates plus a 1-click *Enable Hybrid Rules* inline hint when running in `ipc_only`.
+
 ## [0.6.2] - 2026-12-17
 
 ### Fixed & Improved

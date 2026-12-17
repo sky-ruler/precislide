@@ -89,7 +89,7 @@ export component PrecislideStudio inherits Window {
     in-out property <bool> confirm_uninstall_open: false;
 
     // Live daemon & update telemetry
-    in-out property <string> app_version: "0.6.2";
+    in-out property <string> app_version: "0.6.3";
     in-out property <bool> daemon_connected: false;
     in-out property <string> daemon_version: "offline";
     in-out property <string> daemon_mode: "auto";
@@ -407,6 +407,26 @@ export component PrecislideStudio inherits Window {
                                         label: "Edge Gestures";
                                         checked <=> root.allow_edge_gestures;
                                         toggled => { root.global_setting_changed(); }
+                                    }
+                                }
+                            }
+
+                            if root.engine_mode == "ipc_only": HorizontalLayout {
+                                spacing: 8px;
+                                alignment: space-between;
+                                Text {
+                                    text: "Coexistence mode active (IPC-Only sliders via InputActions). Switch to Hybrid to enable custom rules below too.";
+                                    color: Theme.amber;
+                                    font-size: 11px;
+                                    vertical-alignment: center;
+                                }
+                                PillButton {
+                                    compact: true;
+                                    selected: true;
+                                    label: "Enable Hybrid Rules";
+                                    clicked => {
+                                        root.engine_mode = "hybrid";
+                                        root.global_setting_changed();
                                     }
                                 }
                             }
@@ -1099,6 +1119,27 @@ export component PrecislideStudio inherits Window {
                                     text: "Backends — Audio: " + root.audio_backend + " · Brightness: " + root.bright_backend + " · External: " + root.bright_ext_backend + " · OSD: " + root.osd_backend;
                                     color: Theme.text_secondary;
                                     font-size: 12px;
+                                }
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    Text {
+                                        text: "Engine Mode:";
+                                        color: Theme.text_secondary;
+                                        font-size: 12px;
+                                        vertical-alignment: center;
+                                    }
+                                    for m in ["auto", "standalone", "hybrid", "ipc_only"]: PillButton {
+                                        compact: true;
+                                        label: m == "auto" ? "Auto"
+                                             : m == "standalone" ? "Standalone"
+                                             : m == "hybrid" ? "Hybrid"
+                                             : "IPC Only";
+                                        selected: root.engine_mode == m;
+                                        clicked => {
+                                            root.engine_mode = m;
+                                            root.global_setting_changed();
+                                        }
+                                    }
                                 }
                                 FlatSwitch {
                                     label: "Allow Two-Finger Gestures (Tap / Pinch / Rotate / Swipe)";

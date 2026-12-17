@@ -46,6 +46,7 @@ typedef struct {
     double min_pct;
     int last_sent_int;
     double last_sent_raw;
+    int last_osd_pct;
     long long last_bright_dbus_ms;
     long long last_osd_ms;
     double last_vel;
@@ -221,6 +222,7 @@ static int slider_begin(DaemonState *st, PsTargetKind target, const char *custom
     st->max_pct = max_p;
     st->last_sent_int = (int)llround(cur);
     st->last_sent_raw = cur;
+    st->last_osd_pct = st->last_sent_int;
     st->osd_silent = rule ? rule->osd_silent : 0;
     if (rule && rule->osd_icon[0]) snprintf(st->osd_icon, sizeof(st->osd_icon), "%s", rule->osd_icon);
     else st->osd_icon[0] = '\0';
@@ -229,6 +231,52 @@ static int slider_begin(DaemonState *st, PsTargetKind target, const char *custom
 
     if (rule && rule->on_begin_cmd[0]) ps_actions_exec_async(rule->on_begin_cmd);
     return 0;
+}
+
+static void apply_audio_slider(DaemonState *st, double step_pct, int q_pct,
+                               int delta_sign, long long t_now, int force_flush,
+                               int is_app) {
+    if (!st->audio) return;
+    double dev_pct = ps_scale_to_device(
+        (step_pct > 0.5) ? (double)q_pct : st->target_pct,
+        st->max_pct, st->cfg->audio_scale, 1.8);
+    int dev_int = (int)llround(dev_pct);
+    int raw_capable = (st->audio->native_max > 100 && step_pct <= 0.5);
+
+    if (raw_capable) {
+        double thresh = force_flush ? 0.01 : 0.20;
+        if (fabs(dev_pct - st->last_sent_raw) >= thresh) {
+            st->last_sent_raw = dev_pct;
+            if (!st->dry_run) {
+                if (is_app && st->audio->apply_app) {
+                    st->audio->apply_app(st->audio, st->app_filter, st->focus.pid,
+                                         st->focus.app, dev_pct, delta_sign);
+                } else if (!is_app && st->audio->apply) {
+                    st->audio->apply(st->audio, dev_pct, delta_sign);
+                }
+            }
+        }
+    } else if (dev_int != st->last_sent_int) {
+        st->last_sent_raw = (double)dev_int;
+        if (!st->dry_run) {
+            if (is_app && st->audio->apply_app) {
+                st->audio->apply_app(st->audio, st->app_filter, st->focus.pid,
+                                     st->focus.app, (double)dev_int, delta_sign);
+            } else if (!is_app && st->audio->apply) {
+                st->audio->apply(st->audio, (double)dev_int, delta_sign);
+            }
+        }
+    }
+    st->last_sent_int = dev_int;
+
+    /* Cap OSD D-Bus updates at ~60 Hz during motion, then flush exact final pct on lift */
+    if (!st->dry_run && st->osd && !st->osd_silent && dev_int != st->last_osd_pct &&
+        (force_flush || (t_now - st->last_osd_ms) >= 16)) {
+        st->last_osd_pct = dev_int;
+        st->last_osd_ms = t_now;
+        const char *lbl = (is_app && st->focus.app[0]) ? st->focus.app : st->osd_label;
+        st->osd->show_volume(st->osd, dev_int, st->osd_icon, lbl);
+    }
 }
 
 static void slider_apply_delta(DaemonState *st, double norm_d, double dt_sec,
@@ -257,22 +305,7 @@ static void slider_apply_delta(DaemonState *st, double norm_d, double dt_sec,
     int delta_sign = (dp > 0.0) ? 1 : (dp < 0.0 ? -1 : 0);
 
     if (st->target_kind == PS_TARGET_VOL && st->audio) {
-        double dev_pct = ps_scale_to_device(
-            (step_pct > 0.5) ? (double)q_pct : st->target_pct,
-            st->max_pct, st->cfg->audio_scale, 1.8);
-        int dev_int = (int)llround(dev_pct);
-        (void)force_flush;
-        if (dev_int != st->last_sent_int) {
-            st->last_sent_int = dev_int;
-            st->last_sent_raw = dev_pct;
-            if (!st->dry_run) {
-                st->audio->apply(st->audio, (double)dev_int, delta_sign);
-                if (st->osd && !st->osd_silent) {
-                    st->last_osd_ms = t_now;
-                    st->osd->show_volume(st->osd, dev_int, st->osd_icon, st->osd_label);
-                }
-            }
-        }
+        apply_audio_slider(st, step_pct, q_pct, delta_sign, t_now, force_flush, 0);
     } else if (st->target_kind == PS_TARGET_MIC && st->audio && st->audio->apply_mic) {
         int dev_int = q_pct;
         if (dev_int != st->last_sent_int) {
@@ -281,23 +314,7 @@ static void slider_apply_delta(DaemonState *st, double norm_d, double dt_sec,
             if (!st->dry_run) st->audio->apply_mic(st->audio, (double)dev_int, delta_sign);
         }
     } else if (st->target_kind == PS_TARGET_APP_VOL && st->audio && st->audio->apply_app) {
-        double dev_pct = ps_scale_to_device(
-            (step_pct > 0.5) ? (double)q_pct : st->target_pct,
-            st->max_pct, st->cfg->audio_scale, 1.8);
-        int dev_int = (int)llround(dev_pct);
-        if (dev_int != st->last_sent_int) {
-            st->last_sent_int = dev_int;
-            st->last_sent_raw = dev_pct;
-            if (!st->dry_run) {
-                st->audio->apply_app(st->audio, st->app_filter, st->focus.pid, st->focus.app,
-                                     (double)dev_int, delta_sign);
-                if (st->osd && !st->osd_silent) {
-                    st->last_osd_ms = t_now;
-                    st->osd->show_volume(st->osd, dev_int, st->osd_icon,
-                                         st->focus.app[0] ? st->focus.app : st->osd_label);
-                }
-            }
-        }
+        apply_audio_slider(st, step_pct, q_pct, delta_sign, t_now, force_flush, 1);
     } else if (st->target_kind == PS_TARGET_BRIGHT && st->bright) {
         double dev_pct = ps_scale_to_device(
             (step_pct > 0.5) ? (double)q_pct : st->target_pct,
@@ -980,8 +997,7 @@ int main(int argc, char **argv) {
                                 if (ps_input_compute_geometry(&im.devs[i], &cx, &cy, &w_mm, &h_mm, NULL, NULL, NULL) > 0) {
                                     st.ipc_pad_w_mm = w_mm;
                                     st.ipc_pad_h_mm = h_mm;
-                                    if (im.devs[i].quad_down && im.devs[i].anchor_valid &&
-                                        (t_now - im.devs[i].anchor_ms) < 250) {
+                                    if (im.devs[i].anchor_valid && (t_now - im.devs[i].anchor_ms) < 250) {
                                         double ax = im.devs[i].anchor_x;
                                         double ay = im.devs[i].anchor_y;
                                         int is_vert = target_is_vertical(cmd.target);

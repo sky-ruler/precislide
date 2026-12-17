@@ -323,7 +323,7 @@ static void init_default_gesture(PsGestureRule *r, const PsCurveConfig *base_cur
 }
 
 static void populate_default_gestures(PrecislideConfig *cfg) {
-    if (cfg->gesture_count > 0) return;
+    if (cfg->gesture_count > 0 || cfg->mode == PS_MODE_IPC_ONLY) return;
 
     PsGestureRule r;
     init_default_gesture(&r, &cfg->curve, cfg->gesture_count);

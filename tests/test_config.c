@@ -144,6 +144,20 @@ int main(void) {
     assert(ps_config_validate(&cfg, rep, sizeof(rep), &warns) == 0);
     assert(warns == 0);
 
+    /* ipc_only mode must never auto-populate standalone default gestures */
+    const char *ipc_cfg = "/tmp/precislide-test-ipconly.toml";
+    fp = fopen(ipc_cfg, "w");
+    assert(fp != NULL);
+    fprintf(fp, "mode = \"ipc_only\"\n[smoothness]\nfilter = \"none\"\n");
+    fclose(fp);
+    for (int iter = 0; iter < 50; iter++) {
+        PrecislideConfig ic;
+        assert(ps_config_load(&ic, ipc_cfg, 1) == 0);
+        assert(ic.mode == PS_MODE_IPC_ONLY && ic.gesture_count == 0);
+        assert(ps_config_validate(&ic, rep, sizeof(rep), &warns) == 0);
+    }
+    unlink(ipc_cfg);
+
     printf("test_config: all assertions passed\n");
     return 0;
 }

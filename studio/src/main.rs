@@ -523,6 +523,7 @@ fn main() -> Result<(), slint::PlatformError> {
         ui.on_global_setting_changed(move || {
             let Some(u) = ui_weak.upgrade() else { return };
             let mut s = st.borrow_mut();
+            s.cfg.mode = u.get_engine_mode().to_string();
             s.cfg.natural_scroll = u.get_natural_scroll();
             s.cfg.allow_two_finger = u.get_allow_two_finger();
             s.cfg.allow_edge_gestures = u.get_allow_edge_gestures();
