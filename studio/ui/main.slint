@@ -88,6 +88,7 @@ export component PrecislideStudio inherits Window {
     in-out property <bool> confirm_uninstall_open: false;
 
     // Live daemon & update telemetry
+    in-out property <string> app_version: "0.6.1";
     in-out property <bool> daemon_connected: false;
     in-out property <string> daemon_version: "offline";
     in-out property <string> daemon_mode: "auto";
@@ -332,7 +333,7 @@ export component PrecislideStudio inherits Window {
                             wrap: word-wrap;
                         }
                         Text {
-                            text: root.daemon_version == "offline" ? "precislide-studio v0.6.0" : "daemon v" + root.daemon_version;
+                            text: root.daemon_version == "offline" ? "precislide-studio v" + root.app_version : "daemon v" + root.daemon_version;
                             color: Theme.text_muted;
                             font-size: 10px;
                         }

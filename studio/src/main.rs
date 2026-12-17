@@ -276,6 +276,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
     {
         let st = state.borrow();
+        ui.set_app_version(env!("CARGO_PKG_VERSION").into());
         sync_globals_to_ui(&ui, &st.cfg, 0.0);
         sync_gestures_to_ui(&ui, &st.cfg);
         ui.set_snapshot_active(has_active_snapshot());

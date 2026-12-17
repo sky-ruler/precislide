@@ -12,6 +12,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Golden hardware trace corpus + `libFuzzer` CI targets + `1,000x` `SIGHUP` leak soak gate
 - Multi-distro `.deb`, `.rpm`, `APKBUILD`, `flake.nix`, and standalone `precislide-studio` release artifacts
 
+## [0.6.1] - 2026-12-17
+
+### Fixed & Improved
+- **Meson test dependency propagation (`meson.build`)**: Linked `test_input` against `evdev_dep` and `udev_dep` when detected so `#include <libevdev/libevdev.h>` resolves cleanly across split-include distros (Ubuntu/Debian/Fedora).
+- **Fedora RPM `MANDIR` & spec packaging (`Makefile`, `scripts/package-rpm.sh`, `.github/workflows/ci.yml`)**: Added overridable `MANDIR ?= $(PREFIX)/share/man`, fixed `%{_mandir}` paths and dynamic `%changelog` date in `precislide.spec`, and added `.rpm` build + manifest verification inside Fedora CI.
+- **Studio dynamic build version (`studio/ui/main.slint`, `studio/src/main.rs`)**: Bound the sidebar version footer directly to `env!("CARGO_PKG_VERSION")`.
+
 ## [0.6.0] - 2026-12-17
 
 ### Added

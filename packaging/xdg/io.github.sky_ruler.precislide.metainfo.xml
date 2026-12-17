@@ -32,6 +32,11 @@
   </provides>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.6.1" date="2026-12-17">
+      <description>
+        <p>Fixed Meson unit test libevdev/libudev include resolution, fixed Fedora RPM MANDIR packaging, dynamically bound Studio footer version, and expanded CI RPM verification.</p>
+      </description>
+    </release>
     <release version="0.6.0" date="2026-12-17">
       <description>
         <p>Redesigned everyday gesture studio, full hold+slide and tap_hold support, KDE/GNOME window focus matching, self-update, and clean uninstall.</p>

@@ -6,6 +6,7 @@ LDFLAGS ?=
 PREFIX ?= /usr/local
 BINDIR := $(PREFIX)/bin
 DATADIR := $(PREFIX)/share/precislide
+MANDIR ?= $(PREFIX)/share/man
 SYSTEMD_USER_DIR ?= $(PREFIX)/lib/systemd/user
 UDEV_RULES_DIR ?= /etc/udev/rules.d
 
@@ -165,7 +166,7 @@ install-all: install install-studio
 install: all
 	install -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(DATADIR) $(DESTDIR)$(SYSTEMD_USER_DIR)
 	install -d $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps $(DESTDIR)$(PREFIX)/share/metainfo
-	install -d $(DESTDIR)$(PREFIX)/share/man/man1 $(DESTDIR)$(PREFIX)/share/man/man5 $(DESTDIR)$(PREFIX)/share/man/man8
+	install -d $(DESTDIR)$(MANDIR)/man1 $(DESTDIR)$(MANDIR)/man5 $(DESTDIR)$(MANDIR)/man8
 	install -d $(DESTDIR)$(PREFIX)/share/bash-completion/completions $(DESTDIR)$(PREFIX)/share/zsh/site-functions $(DESTDIR)$(PREFIX)/share/fish/vendor_completions.d
 	install -m 0755 $(DAEMON_BIN) $(DESTDIR)$(BINDIR)/precislided
 	install -m 0755 $(CTL_BIN) $(DESTDIR)$(BINDIR)/precislide-ctl
@@ -174,9 +175,9 @@ install: all
 	install -m 0644 presets/config.toml.example $(DESTDIR)$(DATADIR)/config.toml.example
 	install -m 0644 packaging/xdg/io.github.sky_ruler.precislide.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/io.github.sky_ruler.precislide.svg
 	install -m 0644 packaging/xdg/io.github.sky_ruler.precislide.metainfo.xml $(DESTDIR)$(PREFIX)/share/metainfo/io.github.sky_ruler.precislide.metainfo.xml
-	install -m 0644 packaging/man/precislide.1 $(DESTDIR)$(PREFIX)/share/man/man1/precislide.1
-	install -m 0644 packaging/man/precislide.toml.5 $(DESTDIR)$(PREFIX)/share/man/man5/precislide.toml.5
-	install -m 0644 packaging/man/precislided.8 $(DESTDIR)$(PREFIX)/share/man/man8/precislided.8
+	install -m 0644 packaging/man/precislide.1 $(DESTDIR)$(MANDIR)/man1/precislide.1
+	install -m 0644 packaging/man/precislide.toml.5 $(DESTDIR)$(MANDIR)/man5/precislide.toml.5
+	install -m 0644 packaging/man/precislided.8 $(DESTDIR)$(MANDIR)/man8/precislided.8
 	install -m 0644 packaging/completions/precislide.bash $(DESTDIR)$(PREFIX)/share/bash-completion/completions/precislide
 	install -m 0644 packaging/completions/_precislide $(DESTDIR)$(PREFIX)/share/zsh/site-functions/_precislide
 	install -m 0644 packaging/completions/precislide.fish $(DESTDIR)$(PREFIX)/share/fish/vendor_completions.d/precislide.fish
@@ -193,7 +194,7 @@ uninstall:
 	rm -f $(DESTDIR)$(PREFIX)/share/applications/precislide-studio.desktop
 	rm -f $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/io.github.sky_ruler.precislide.svg
 	rm -f $(DESTDIR)$(PREFIX)/share/metainfo/io.github.sky_ruler.precislide.metainfo.xml
-	rm -f $(DESTDIR)$(PREFIX)/share/man/man1/precislide.1 $(DESTDIR)$(PREFIX)/share/man/man5/precislide.toml.5 $(DESTDIR)$(PREFIX)/share/man/man8/precislided.8
+	rm -f $(DESTDIR)$(MANDIR)/man1/precislide.1 $(DESTDIR)$(MANDIR)/man5/precislide.toml.5 $(DESTDIR)$(MANDIR)/man8/precislided.8
 	rm -f $(DESTDIR)$(PREFIX)/share/bash-completion/completions/precislide $(DESTDIR)$(PREFIX)/share/zsh/site-functions/_precislide $(DESTDIR)$(PREFIX)/share/fish/vendor_completions.d/precislide.fish
 	rm -rf $(DESTDIR)$(DATADIR)
 

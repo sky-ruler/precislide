@@ -18,6 +18,7 @@ if [[ -x "${STUDIO_BIN}" ]]; then
     cp "${STUDIO_BIN}" "${RPMTOP}/SOURCES/precislide-studio"
     HAVE_STUDIO=1
 fi
+RPM_DATE="$(LC_ALL=C date '+%a %b %d %Y')"
 
 cat > "${RPMTOP}/SPECS/precislide.spec" <<EOF
 Name:           precislide
@@ -40,7 +41,7 @@ rotations, edge zones, and per-app rules across Linux desktops.
 make PREFIX=%{_prefix} all
 
 %install
-make PREFIX=%{_prefix} SYSTEMD_USER_DIR=%{_userunitdir} UDEV_RULES_DIR=%{_udevrulesdir} DESTDIR=%{buildroot} install install-udev
+make PREFIX=%{_prefix} MANDIR=%{_mandir} SYSTEMD_USER_DIR=%{_userunitdir} UDEV_RULES_DIR=%{_udevrulesdir} DESTDIR=%{buildroot} install install-udev
 if [ "${HAVE_STUDIO}" = "1" ] && [ -f "%{_sourcedir}/precislide-studio" ]; then
   install -d %{buildroot}%{_bindir} %{buildroot}%{_datadir}/applications
   install -m 0755 %{_sourcedir}/precislide-studio %{buildroot}%{_bindir}/precislide-studio
@@ -63,14 +64,18 @@ fi
 %{_datadir}/precislide/
 %{_datadir}/icons/hicolor/scalable/apps/io.github.sky_ruler.precislide.svg
 %{_datadir}/metainfo/io.github.sky_ruler.precislide.metainfo.xml
-%{_datadir}/mandir/man1/precislide.1*
-%{_datadir}/mandir/man5/precislide.toml.5*
-%{_datadir}/mandir/man8/precislided.8*
+%{_mandir}/man1/precislide.1*
+%{_mandir}/man5/precislide.toml.5*
+%{_mandir}/man8/precislided.8*
 %{_datadir}/bash-completion/completions/precislide
 %{_datadir}/zsh/site-functions/_precislide
 %{_datadir}/fish/vendor_completions.d/precislide.fish
 %{_userunitdir}/precislided.service
 %{_udevrulesdir}/90-precislide.rules
+
+%changelog
+* ${RPM_DATE} sky-ruler <skyruler3281@gmail.com> - ${VERSION}-1
+- Package precislide ${VERSION} RPM cleanly
 EOF
 
 rpmbuild --define "_topdir ${RPMTOP}" --define "HAVE_STUDIO ${HAVE_STUDIO}" -bb "${RPMTOP}/SPECS/precislide.spec"

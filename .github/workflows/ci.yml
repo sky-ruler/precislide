@@ -104,6 +104,11 @@ jobs:
         run: |
           make CFLAGS="-O2 -Wall -Wextra -Wpedantic -Wshadow -Werror -std=c11 -D_POSIX_C_SOURCE=200809L"
           make CFLAGS="-O2 -Wall -Wextra -Wpedantic -Wshadow -Werror -std=c11 -D_POSIX_C_SOURCE=200809L" test
+      - name: Verify Fedora RPM package build (${{ matrix.distro }})
+        if: matrix.distro == 'fedora'
+        run: |
+          bash scripts/package-rpm.sh
+          rpm -qlp dist/*.rpm
 
   build-studio-rust-slint:
     runs-on: ubuntu-latest
