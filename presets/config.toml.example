@@ -41,13 +41,13 @@ bright_scale = "linear"      # linear (matches PowerDevil/GSD) | perceptual
 bright_dbus_max_hz = 0       # 0 = immediate on 1% change, or max Hz throttle (5..250)
 
 [backends]
-# audio: auto | pulse | alsa | none
+# audio: auto | pipewire | pulse | alsa | none
 audio = "auto"
 
 # brightness: auto | kde | gnome | logind | sysfs | none
 brightness = "auto"
 
-# osd: auto | kde | gnome | notify | none
+# osd: auto | kde | gnome | wob | notify | none
 osd = "auto"
 
 # sysfs / logind backlight device override (e.g. "intel_backlight", "amdgpu_bl1", or "auto")

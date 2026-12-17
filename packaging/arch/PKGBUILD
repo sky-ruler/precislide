@@ -1,6 +1,6 @@
 # Maintainer: sky-ruler <skyruler3281@gmail.com>
 pkgname=precislide
-pkgver=0.6.4
+pkgver=0.7.0
 pkgrel=1
 pkgdesc="Universal Linux multi-finger touchpad gestures, continuous hardware sliders, and configuration studio"
 arch=('x86_64' 'aarch64')

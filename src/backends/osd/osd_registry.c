@@ -9,6 +9,7 @@ extern PsOsdBackend ps_osd_kde;
 extern PsOsdBackend ps_osd_gnome;
 extern PsOsdBackend ps_osd_notify;
 #endif
+extern PsOsdBackend ps_osd_wob;
 
 static int null_osd_init(PsOsdBackend *self, const PrecislideConfig *cfg) {
     (void)self;
@@ -45,6 +46,9 @@ PsOsdBackend *ps_osd_select(const PrecislideConfig *cfg) {
 #ifdef PRECISLIDE_HAVE_DBUS
         &ps_osd_kde,
         &ps_osd_gnome,
+#endif
+        &ps_osd_wob,
+#ifdef PRECISLIDE_HAVE_DBUS
         &ps_osd_notify,
 #endif
         &ps_osd_null

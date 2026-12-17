@@ -1,5 +1,5 @@
 project('precislide', 'c',
-  version: '0.6.4',
+  version: '0.7.0',
   license: 'MIT',
   default_options: [
     'c_std=c11',
@@ -84,6 +84,7 @@ core_srcs = files(
   'src/backends/bright/bright_registry.c',
   'src/backends/osd/osd_kde.c',
   'src/backends/osd/osd_gnome.c',
+  'src/backends/osd/osd_wob.c',
   'src/backends/osd/osd_notify.c',
   'src/backends/osd/osd_registry.c'
 )
@@ -168,19 +169,14 @@ if get_option('udev_rules')
 endif
 
 if get_option('tests')
-  test_input_deps = [m_dep]
-  if udev_dep.found()
-    test_input_deps += udev_dep
-  endif
-  if evdev_dep.found()
-    test_input_deps += evdev_dep
-  endif
   test_curve = executable('test_curve', files('tests/test_curve.c', 'src/core/curve.c', 'src/core/filter.c', 'src/core/log.c'), include_directories: inc, dependencies: [m_dep])
   test_config = executable('test_config', files('tests/test_config.c', 'src/config/config.c', 'src/core/curve.c', 'src/core/log.c', 'src/actions/uinput_device.c'), include_directories: inc, dependencies: [m_dep])
-  test_input = executable('test_input', files('tests/test_input.c', 'src/input/evdev_input.c', 'src/gesture/matcher.c', 'src/gesture/classifier.c', 'src/config/config.c', 'src/core/curve.c', 'src/core/filter.c', 'src/core/log.c', 'src/actions/uinput_device.c', 'src/ipc/ipc.c'), include_directories: inc, dependencies: test_input_deps)
+  test_input = executable('test_input', files('tests/test_input.c', 'src/input/evdev_input.c', 'src/gesture/matcher.c', 'src/gesture/classifier.c', 'src/config/config.c', 'src/core/curve.c', 'src/core/filter.c', 'src/core/log.c', 'src/actions/uinput_device.c', 'src/ipc/ipc.c'), include_directories: inc, dependencies: [m_dep])
   test_ipc_v2 = executable('test_ipc_v2', files('tests/test_ipc_v2.c', 'src/ipc/ipc.c', 'src/backends/audio/audio_registry.c', 'src/core/log.c'), include_directories: inc, dependencies: [m_dep])
+  test_replay = executable('test_replay', files('tests/test_replay.c', 'src/input/evdev_input.c', 'src/gesture/matcher.c', 'src/gesture/classifier.c', 'src/config/config.c', 'src/core/curve.c', 'src/core/filter.c', 'src/core/log.c', 'src/actions/uinput_device.c', 'src/ipc/ipc.c', 'src/backends/osd/osd_wob.c'), include_directories: inc, dependencies: [m_dep])
   test('curve_and_filter', test_curve)
   test('config_and_validator', test_config)
   test('input_and_gesture_replay', test_input)
   test('ipc_v2_and_stream_matching', test_ipc_v2)
+  test('hardware_evdev_trace_replay', test_replay)
 endif

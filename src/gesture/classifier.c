@@ -164,26 +164,30 @@ static void finalize_active(PsGestureEngine *ge, const PrecislideConfig *cfg,
 }
 
 static void begin_evaluation(PsGestureEngine *ge, const PrecislideConfig *cfg,
-                             const PsTouchpadDevice *tp, const PsInputFrame *frame) {
+                             const PsTouchpadDevice *tp, const PsInputFrame *frame,
+                             int keep_anchor) {
     ge->state = PS_GSTATE_EVALUATE;
-    ge->locked_fingers = frame->finger_count;
-    ge->anchor_x_mm = frame->cx_mm;
-    ge->anchor_y_mm = frame->cy_mm;
-    ge->anchor_spread_mm = frame->spread_mm;
-    ge->prev_spread_mm = frame->spread_mm;
-    ge->anchor_angle_rad = frame->angle_rad;
-    ge->prev_x_mm = frame->cx_mm;
-    ge->prev_y_mm = frame->cy_mm;
-    ge->prev_angle_rad = frame->angle_rad;
+    if (!keep_anchor) {
+        ge->locked_fingers = frame->finger_count;
+        ge->anchor_x_mm = frame->cx_mm;
+        ge->anchor_y_mm = frame->cy_mm;
+        ge->anchor_spread_mm = frame->spread_mm;
+        ge->prev_spread_mm = frame->spread_mm;
+        ge->anchor_angle_rad = frame->angle_rad;
+        ge->prev_x_mm = frame->cx_mm;
+        ge->prev_y_mm = frame->cy_mm;
+        ge->prev_angle_rad = frame->angle_rad;
+    }
     ge->accum_rot_deg = 0.0;
     ge->accum_step_mm = 0.0;
     ge->finger_drop_ms = 0;
     ge->hold_active = 0;
     ge->anchor_valid = 1;
-    ge->start_zone = ps_gesture_classify_zone(frame->cx_mm, frame->cy_mm,
+    ge->start_zone = ps_gesture_classify_zone(ge->anchor_x_mm, ge->anchor_y_mm,
                                               frame->pad_w_mm, frame->pad_h_mm,
                                               cfg->edge_width_mm, cfg->corner_size_mm);
-    ps_filter_reset(&ge->filter, frame->cx_mm, frame->cy_mm, frame->timestamp_ms);
+    ps_filter_reset(&ge->filter, ge->anchor_x_mm, ge->anchor_y_mm,
+                    keep_anchor ? ge->start_ms : frame->timestamp_ms);
     (void)tp;
 }
 
@@ -382,25 +386,36 @@ int ps_gesture_feed_frame(PsGestureEngine *ge, const PrecislideConfig *cfg,
         ge->locked_fingers = fingers_now;
         ge->anchor_x_mm = frame->cx_mm;
         ge->anchor_y_mm = frame->cy_mm;
+        ge->anchor_spread_mm = frame->spread_mm;
+        ge->prev_spread_mm = frame->spread_mm;
+        ge->anchor_angle_rad = frame->angle_rad;
+        ge->prev_angle_rad = frame->angle_rad;
         ge->prev_x_mm = frame->cx_mm;
         ge->prev_y_mm = frame->cy_mm;
         return 0;
     }
 
     if (ge->state == PS_GSTATE_SETTLE) {
+        int upgraded = 0;
         if (fingers_now > ge->locked_fingers) {
             ge->locked_fingers = fingers_now;
             ge->anchor_x_mm = frame->cx_mm;
             ge->anchor_y_mm = frame->cy_mm;
             ge->anchor_spread_mm = frame->spread_mm;
+            ge->prev_spread_mm = frame->spread_mm;
             ge->anchor_angle_rad = frame->angle_rad;
+            ge->prev_angle_rad = frame->angle_rad;
+            ge->prev_x_mm = frame->cx_mm;
+            ge->prev_y_mm = frame->cy_mm;
             ge->settle_ms = frame->timestamp_ms;
+            upgraded = 1;
         }
         double move_mm = hypot(frame->cx_mm - ge->anchor_x_mm, frame->cy_mm - ge->anchor_y_mm);
         if ((frame->timestamp_ms - ge->settle_ms) >= cfg->settle_window_ms || move_mm >= 4.0) {
-            begin_evaluation(ge, cfg, tp, frame);
+            begin_evaluation(ge, cfg, tp, frame, !upgraded);
+        } else {
+            return 0;
         }
-        return 0;
     }
 
     if (ge->state == PS_GSTATE_EVALUATE) {
@@ -412,7 +427,7 @@ int ps_gesture_feed_frame(PsGestureEngine *ge, const PrecislideConfig *cfg,
 
         /* If another finger landed early before movement passed threshold, raise finger count */
         if (fingers_now > ge->locked_fingers) {
-            begin_evaluation(ge, cfg, tp, frame);
+            begin_evaluation(ge, cfg, tp, frame, 0);
             return 0;
         }
         /* Staggered finger drop grace window (e.g. 4->3->0 lift) before locking out a tap */

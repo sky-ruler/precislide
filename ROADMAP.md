@@ -62,7 +62,8 @@
 ---
 
 ## Remaining Roadmap (`v0.7+` / `v1.0`)
-- [ ] **Compositor-native OSD adapters**: `SwayOSD` / `Wob` sockets + optional `precislide-osd` minimal `wlr-layer-shell` HUD
-- [ ] **Expanded fuzz & hardware replay gates**: Multi-vendor binary `evdev` trace corpus + `libFuzzer` CI targets
-- [ ] **Additional community packages**: Signed AUR `.SRCINFO`, Alpine `APKBUILD`, Void template, Nix `flake.nix`
+- [x] **Compositor-native `Wob` OSD & multi-vendor hardware replay suite (`v0.7.0`)**: Zero-fork `$WOBSOCK` FIFO backend + `test_replay` covering `ELAN`, `Synaptics semi-MT`, `Apple bcm5974`, staggered lifts, and `SYN_DROPPED`
+- [x] **Alpine `APKBUILD`, Arch `.SRCINFO`, and Nix `flake.nix` (`v0.7.0`)**
+- [ ] **SwayOSD / optional `precislide-osd` `wlr-layer-shell` HUD**
+- [ ] **`libFuzzer` OSS-Fuzz/CI targets for `config` & `evdev`**
 - [ ] **Tagged `v1.0.0` stable release**

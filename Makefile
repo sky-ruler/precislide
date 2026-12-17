@@ -87,6 +87,7 @@ CORE_SRCS := \
 	src/backends/bright/bright_registry.c \
 	src/backends/osd/osd_kde.c \
 	src/backends/osd/osd_gnome.c \
+	src/backends/osd/osd_wob.c \
 	src/backends/osd/osd_notify.c \
 	src/backends/osd/osd_registry.c
 
@@ -104,7 +105,8 @@ TEST_BINS := \
 	$(BUILD_DIR)/test_curve \
 	$(BUILD_DIR)/test_config \
 	$(BUILD_DIR)/test_input \
-	$(BUILD_DIR)/test_ipc_v2
+	$(BUILD_DIR)/test_ipc_v2 \
+	$(BUILD_DIR)/test_replay
 
 .PHONY: all test bench e2e studio studio-test install install-studio install-all install-udev uninstall clean
 
@@ -138,11 +140,16 @@ $(BUILD_DIR)/test_ipc_v2: tests/test_ipc_v2.c src/ipc/ipc.c src/backends/audio/a
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(LDFLAGS) $^ -o $@ -lm
 
+$(BUILD_DIR)/test_replay: tests/test_replay.c src/input/evdev_input.c src/gesture/matcher.c src/gesture/classifier.c src/config/config.c src/core/curve.c src/core/filter.c src/core/log.c src/actions/uinput_device.c src/ipc/ipc.c src/backends/osd/osd_wob.c
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(CFLAGS) $(CPPFLAGS) $(LDFLAGS) $^ -o $@ -lm
+
 test: $(TEST_BINS)
 	./$(BUILD_DIR)/test_curve
 	./$(BUILD_DIR)/test_config
 	./$(BUILD_DIR)/test_input
 	./$(BUILD_DIR)/test_ipc_v2
+	./$(BUILD_DIR)/test_replay
 
 bench: $(DAEMON_BIN)
 	./$(DAEMON_BIN) --bench 100000

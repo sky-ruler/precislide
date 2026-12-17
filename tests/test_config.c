@@ -1,5 +1,6 @@
 #include "precislide/config.h"
 #include "precislide/actions.h"
+#include "precislide/log.h"
 
 #include <assert.h>
 #include <linux/input-event-codes.h>
@@ -150,12 +151,14 @@ int main(void) {
     assert(fp != NULL);
     fprintf(fp, "mode = \"ipc_only\"\n[smoothness]\nfilter = \"none\"\n");
     fclose(fp);
+    ps_log_set_level(PS_LOG_WARN);
     for (int iter = 0; iter < 500; iter++) {
         PrecislideConfig ic;
         assert(ps_config_load(&ic, ipc_cfg, 1) == 0);
         assert(ic.mode == PS_MODE_IPC_ONLY && ic.gesture_count == 0);
         assert(ps_config_validate(&ic, rep, sizeof(rep), &warns) == 0);
     }
+    ps_log_set_level(PS_LOG_INFO);
     unlink(ipc_cfg);
 
     printf("test_config: all assertions passed\n");

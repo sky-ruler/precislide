@@ -1,0 +1,38 @@
+# Contributor: sky-ruler <skyruler3281@gmail.com>
+# Maintainer: sky-ruler <skyruler3281@gmail.com>
+pkgname=precislide
+pkgver=0.7.0
+pkgrel=0
+pkgdesc="Universal Linux multi-finger touchpad gestures and hardware-smooth continuous sliders"
+url="https://github.com/sky-ruler/precislide"
+arch="all"
+license="MIT"
+makedepends="
+	gcc
+	musl-dev
+	make
+	pkgconf
+	linux-headers
+	dbus-dev
+	pipewire-dev
+	pulseaudio-dev
+	alsa-lib-dev
+	eudev-dev
+	libevdev-dev
+"
+subpackages="$pkgname-doc $pkgname-openrc"
+source="$pkgname-$pkgver.tar.gz::https://github.com/sky-ruler/precislide/archive/refs/tags/v$pkgver.tar.gz"
+
+build() {
+	make PREFIX=/usr WITH_DDCUTIL=0 all
+}
+
+check() {
+	make PREFIX=/usr WITH_DDCUTIL=0 test
+}
+
+package() {
+	make PREFIX=/usr UDEV_RULES_DIR=/usr/lib/udev/rules.d DESTDIR="$pkgdir" WITH_DDCUTIL=0 install install-udev
+	install -Dm755 packaging/openrc/precislided.initd "$pkgdir"/etc/init.d/precislided
+	install -Dm644 LICENSE "$pkgdir"/usr/share/licenses/"$pkgname"/LICENSE
+}

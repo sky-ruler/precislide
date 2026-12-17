@@ -12,6 +12,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Golden hardware trace corpus + `libFuzzer` CI targets + `1,000x` `SIGHUP` leak soak gate
 - Multi-distro `.deb`, `.rpm`, `APKBUILD`, `flake.nix`, and standalone `precislide-studio` release artifacts
 
+## [0.7.0] - 2026-12-17
+
+### Added
+- **Zero-Fork `Wob` Wayland Overlay Bar OSD (`src/backends/osd/osd_wob.c`)**: Added pure-POSIX non-blocking FIFO output via `$WOBSOCK` / `$XDG_RUNTIME_DIR/wob.sock` for Sway, Hyprland, Niri, River, and Wayfire — zero dependencies and `< 2 us` overhead (works in zero-dependency minimal builds too).
+- **Multi-Vendor Kernel `input_event` Replay Suite (`tests/test_replay.c`)**: Verified real binary event sequences across `ELAN06FA` (`0 -> 100%` fast flick vs gentle micro precision), `Synaptics semi-MT` (rejecting spurious 2F rotate & `>2F` pinch while tracking 3F swipes), `Apple bcm5974` clickpad stabilization + Bluetooth gap clamping, staggered `4->3->1->0` tap lifts, `SYN_DROPPED` recovery, 3F/5F IPC anchors, and live POSIX `Wob` FIFO output in both `Makefile` and `meson.build`.
+- **Cross-Distro Packaging Parity**: Added Alpine [`packaging/alpine/APKBUILD`](packaging/alpine/APKBUILD), Arch [`packaging/arch/.SRCINFO`](packaging/arch/.SRCINFO), and Nix [`flake.nix`](flake.nix).
+
+### Fixed
+- **Classifier `SETTLE -> EVALUATE` Transition (`src/gesture/classifier.c`)**: Preserved initial touchdown anchor coordinates and `locked_fingers` when graduating from `SETTLE` without a finger-count change, preventing missed initial swipe travel and ensuring staggered finger lifts right at `settle_window_ms` still trigger 4F taps.
+- **Multi-Finger External IPC Anchor & Lift Detection (`src/input/evdev_input.c`, `src/daemon/main.c`)**: Generalized `anchor_pending` and `PS_INPUT_EV_TOOL_LIFT` across `3F`/`4F`/`5F` multi-finger touchdowns and ensured clean slider end on zero-finger frames.
+
 ## [0.6.4] - 2026-12-17
 
 ### Performance, UX & Reliability

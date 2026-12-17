@@ -991,7 +991,7 @@ int main(int argc, char **argv) {
                         st.ipc_pad_w_mm = 100.0;
                         st.ipc_pad_h_mm = 70.0;
                         for (int i = 0; i < im.count; i++) {
-                            if (im.devs[i].quad_down || im.devs[i].tool_fingers > 0) {
+                            if (im.devs[i].quad_down || im.devs[i].tool_fingers >= 3) {
                                 st.ipc_dev = i;
                                 double cx = 0.0, cy = 0.0, w_mm = 100.0, h_mm = 70.0;
                                 if (ps_input_compute_geometry(&im.devs[i], &cx, &cy, &w_mm, &h_mm, NULL, NULL, NULL) > 0) {
@@ -1086,7 +1086,8 @@ int main(int argc, char **argv) {
             for (int f = 0; f < nf; f++) {
                 const PsInputFrame *fr = &frames[f];
                 if (ge.ipc_override_active) {
-                    if (fr->kind == PS_INPUT_EV_DROP_RESET || fr->kind == PS_INPUT_EV_TOOL_LIFT) {
+                    if (fr->kind == PS_INPUT_EV_DROP_RESET || fr->kind == PS_INPUT_EV_TOOL_LIFT ||
+                        (fr->kind == PS_INPUT_EV_FRAME && fr->finger_count == 0)) {
                         ge.ipc_override_active = 0;
                         slider_end(&st, fr->kind == PS_INPUT_EV_DROP_RESET, t_now);
                     } else if (fr->kind == PS_INPUT_EV_FRAME && (st.ipc_dev < 0 || st.ipc_dev == fr->dev_index)) {

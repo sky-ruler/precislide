@@ -493,14 +493,16 @@ static void update_tool_bit(PsTouchpadDevice *tp, uint16_t code, int32_t value) 
 
     if (value == 1) {
         tp->tool_fingers = f;
+        if (f >= 3) {
+            tp->anchor_pending = 1;
+        }
         if (f == 4 && !tp->quad_down) {
             tp->quad_down = 1;
-            tp->anchor_pending = 1;
         }
     } else if (value == 0) {
         if (tp->tool_fingers == f) tp->tool_fingers = 0;
-        if (f == 4) {
-            tp->quad_down = 0;
+        if (f == 4) tp->quad_down = 0;
+        if (tp->tool_fingers < 3) {
             tp->anchor_pending = 0;
             tp->anchor_valid = 0;
         }
@@ -548,9 +550,9 @@ int ps_input_process_event(PsTouchpadDevice *tp, int dev_index, const struct inp
                 };
             }
         } else {
-            int prev_quad = tp->quad_down;
+            int prev_tool = tp->tool_fingers;
             update_tool_bit(tp, ev->code, ev->value);
-            if (prev_quad && !tp->quad_down && out && emitted < out_cap) {
+            if (prev_tool >= 3 && tp->tool_fingers < 3 && out && emitted < out_cap) {
                 out[emitted++] = (PsInputFrame){
                     .kind = PS_INPUT_EV_TOOL_LIFT,
                     .dev_index = dev_index,

@@ -32,6 +32,11 @@
   </provides>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.7.0" date="2026-12-17">
+      <description>
+        <p>Fixed anchor &amp; locked_fingers preservation across SETTLE-to-EVALUATE transitions, expanded 3F/5F evdev anchor and lift cancellation, added zero-fork Wob Wayland overlay bar OSD backend, added multi-vendor kernel input_event replay tests (ELAN, Synaptics semi-MT, Apple bcm5974, SYN_DROPPED, Wob FIFO), and added Alpine APKBUILD, Arch .SRCINFO, and Nix flake packaging.</p>
+      </description>
+    </release>
     <release version="0.6.4" date="2026-12-17">
       <description>
         <p>Enabled on-demand telemetry subscription to avoid idle frame serialization, added broken-pipe socket auto-reconnect and dynamic touchpad aspect scaling in Studio, context-filtered direction pickers per motion type, removed duplicate uninstall daemon-reloads, and added 500x config parse/validate leak-soak testing.</p>
