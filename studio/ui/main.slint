@@ -89,7 +89,7 @@ export component PrecislideStudio inherits Window {
     in-out property <bool> confirm_uninstall_open: false;
 
     // Live daemon & update telemetry
-    in-out property <string> app_version: "0.7.0";
+    in-out property <string> app_version: "0.8.0";
     in-out property <bool> daemon_connected: false;
     in-out property <string> daemon_version: "offline";
     in-out property <string> daemon_mode: "auto";
@@ -129,6 +129,7 @@ export component PrecislideStudio inherits Window {
     in-out property <bool> rearm_after_zero: true;
     in-out property <bool> ignore_when_locked: true;
     in-out property <string> engine_mode: "auto";
+    in-out property <string> osd_backend_pref: "auto";
 
     // Last-resort curve parameters
     in-out property <string> curve_shape: "smoothstep";
@@ -1148,6 +1149,7 @@ export component PrecislideStudio inherits Window {
                                 }
                                 HorizontalLayout {
                                     spacing: 6px;
+                                    alignment: start;
                                     Text {
                                         text: "Engine Mode:";
                                         color: Theme.text_secondary;
@@ -1163,6 +1165,31 @@ export component PrecislideStudio inherits Window {
                                         selected: root.engine_mode == m;
                                         clicked => {
                                             root.engine_mode = m;
+                                            root.global_setting_changed();
+                                        }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    alignment: start;
+                                    Text {
+                                        text: "OSD Style:";
+                                        color: Theme.text_secondary;
+                                        font-size: 12px;
+                                        vertical-alignment: center;
+                                    }
+                                    for o in ["auto", "kde", "gnome", "swayosd", "wob", "notify", "none"]: PillButton {
+                                        compact: true;
+                                        label: o == "auto" ? "Auto"
+                                             : o == "kde" ? "KDE"
+                                             : o == "gnome" ? "GNOME"
+                                             : o == "swayosd" ? "SwayOSD"
+                                             : o == "wob" ? "Wob"
+                                             : o == "notify" ? "Notify"
+                                             : "Off";
+                                        selected: root.osd_backend_pref == o;
+                                        clicked => {
+                                            root.osd_backend_pref = o;
                                             root.global_setting_changed();
                                         }
                                     }

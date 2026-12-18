@@ -32,6 +32,11 @@
   </provides>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.8.0" date="2026-12-18">
+      <description>
+        <p>Added native SwayOSD D-Bus progress bar backend and Studio OSD backend selector, hardened config and IPC parsers against overflow/NaN/prefix ambiguity, and shipped continuous libFuzzer + ASan/UBSan targets and regression corpus across config, evdev, and IPC.</p>
+      </description>
+    </release>
     <release version="0.7.0" date="2026-12-17">
       <description>
         <p>Fixed anchor &amp; locked_fingers preservation across SETTLE-to-EVALUATE transitions, expanded 3F/5F evdev anchor and lift cancellation, added zero-fork Wob Wayland overlay bar OSD backend, added multi-vendor kernel input_event replay tests (ELAN, Synaptics semi-MT, Apple bcm5974, SYN_DROPPED, Wob FIFO), and added Alpine APKBUILD, Arch .SRCINFO, and Nix flake packaging.</p>

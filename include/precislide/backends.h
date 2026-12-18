@@ -91,6 +91,7 @@ DBusConnection *ps_dbus_get_bus(DBusBusType type);
 void ps_dbus_shutdown(void);
 int ps_dbus_name_has_owner(DBusConnection *conn, const char *service);
 int ps_dbus_is_available(DBusConnection *conn, const char *service);
+DBusMessage *ps_osd_swayosd_build_msg(const char *icon, const char *label, int pct);
 #endif
 
 #endif

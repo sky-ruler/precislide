@@ -1,0 +1,8 @@
+[[[[broken
+noeq
+v_low = nan
+v_high = 1e999
+fingers = 999999999999999
+max_volume_pct = -9999999999
+curve_points = [[nan, inf], [-1, ]]
+when = { app = "foo", broken, modifiers = [ ] }

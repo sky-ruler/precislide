@@ -7,10 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Planned (`v0.6.0+`)
-- **`precislide-osd`**: Optional compositor-agnostic `wlr-layer-shell` translucent HUD for minimal WMs
-- Golden hardware trace corpus + `libFuzzer` CI targets + `1,000x` `SIGHUP` leak soak gate
-- Multi-distro `.deb`, `.rpm`, `APKBUILD`, `flake.nix`, and standalone `precislide-studio` release artifacts
+### Planned (`v0.9+` / `v1.0`)
+- Tagged `v1.0.0` stable release once multi-distro packaging & fuzz corpus stabilize across releases
+
+## [0.8.0] - 2026-12-18
+
+### Added & Improved
+- **Compositor-Native `SwayOSD` D-Bus Backend (`src/backends/osd/osd_swayosd.c`)**: Added zero-fork `org.erikreider.swayosd-server` (`/org/erikreider/swayosd`) `HandleAction` integration using `"CUSTOM-PROGRESS"`, `"CUSTOM-ICON"`, and `"CUSTOM-PROGRESS-TEXT"` flags without mutating hardware volume/brightness twice; registered automatically ahead of `wob` and `notify` in `osd_registry.c`.
+- **Studio OSD Preference Selector (`studio/`)**: Exposed `[backends].osd` (`Auto | KDE | GNOME | SwayOSD | Wob | Notify | Off`) in `precislide-studio` Hardware Health & Safety alongside lossless preservation in `config_mgr.rs`.
+- **Continuous `libFuzzer` + Sanitizer Suite (`tests/fuzz/`)**:
+  - Refactored `src/config/config.c` around shared zero-I/O `parse_toml_buffer()` + `ps_config_load_string()` (replacing undefined-overflow `atoi()`/`atof()` calls with `safe_atoi()`/`safe_atof()` via `strtol`/`strtod`).
+  - Extracted `ps_ipc_parse_stream_op()` and exact-delimiter `cmd_prefix_eq()` validation in `src/ipc/ipc.c` (`daemon/main.c`).
+  - Added `LLVMFuzzerTestOneInput` targets for `config`, `evdev`, and `ipc`, a curated seed corpus under `tests/fuzz/corpus/`, standalone regression driver `fuzz_driver.c` wired into `make test` & `meson test`, SwayOSD D-Bus wire verification in `tests/test_osd_dbus.c`, and a `clang` `-fsanitize=fuzzer,address,undefined` CI gate (`make fuzz`).
 
 ## [0.7.0] - 2026-12-17
 

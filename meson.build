@@ -1,5 +1,5 @@
 project('precislide', 'c',
-  version: '0.7.0',
+  version: '0.8.0',
   license: 'MIT',
   default_options: [
     'c_std=c11',
@@ -84,6 +84,7 @@ core_srcs = files(
   'src/backends/bright/bright_registry.c',
   'src/backends/osd/osd_kde.c',
   'src/backends/osd/osd_gnome.c',
+  'src/backends/osd/osd_swayosd.c',
   'src/backends/osd/osd_wob.c',
   'src/backends/osd/osd_notify.c',
   'src/backends/osd/osd_registry.c'
@@ -174,9 +175,19 @@ if get_option('tests')
   test_input = executable('test_input', files('tests/test_input.c', 'src/input/evdev_input.c', 'src/gesture/matcher.c', 'src/gesture/classifier.c', 'src/config/config.c', 'src/core/curve.c', 'src/core/filter.c', 'src/core/log.c', 'src/actions/uinput_device.c', 'src/ipc/ipc.c'), include_directories: inc, dependencies: [m_dep])
   test_ipc_v2 = executable('test_ipc_v2', files('tests/test_ipc_v2.c', 'src/ipc/ipc.c', 'src/backends/audio/audio_registry.c', 'src/core/log.c'), include_directories: inc, dependencies: [m_dep])
   test_replay = executable('test_replay', files('tests/test_replay.c', 'src/input/evdev_input.c', 'src/gesture/matcher.c', 'src/gesture/classifier.c', 'src/config/config.c', 'src/core/curve.c', 'src/core/filter.c', 'src/core/log.c', 'src/actions/uinput_device.c', 'src/ipc/ipc.c', 'src/backends/osd/osd_wob.c'), include_directories: inc, dependencies: [m_dep])
+  osd_dbus_c_args = dbus_dep.found() ? ['-DPRECISLIDE_HAVE_DBUS=1'] : []
+  osd_dbus_deps = dbus_dep.found() ? [m_dep, dbus_dep] : [m_dep]
+  test_osd_dbus = executable('test_osd_dbus', files('tests/test_osd_dbus.c', 'src/backends/osd/osd_swayosd.c', 'src/backends/dbus_common.c', 'src/core/log.c'), include_directories: inc, c_args: osd_dbus_c_args, dependencies: osd_dbus_deps)
+  fuzz_config_test = executable('fuzz_config_test', files('tests/fuzz/fuzz_driver.c', 'tests/fuzz/fuzz_config.c', 'src/config/config.c', 'src/core/curve.c', 'src/core/log.c', 'src/actions/uinput_device.c'), include_directories: inc, dependencies: [m_dep])
+  fuzz_evdev_test = executable('fuzz_evdev_test', files('tests/fuzz/fuzz_driver.c', 'tests/fuzz/fuzz_evdev.c', 'src/input/evdev_input.c', 'src/gesture/matcher.c', 'src/gesture/classifier.c', 'src/config/config.c', 'src/core/curve.c', 'src/core/filter.c', 'src/core/log.c', 'src/actions/uinput_device.c', 'src/ipc/ipc.c'), include_directories: inc, dependencies: [m_dep])
+  fuzz_ipc_test = executable('fuzz_ipc_test', files('tests/fuzz/fuzz_driver.c', 'tests/fuzz/fuzz_ipc.c', 'src/ipc/ipc.c', 'src/core/log.c'), include_directories: inc, dependencies: [m_dep])
   test('curve_and_filter', test_curve)
   test('config_and_validator', test_config)
   test('input_and_gesture_replay', test_input)
   test('ipc_v2_and_stream_matching', test_ipc_v2)
   test('hardware_evdev_trace_replay', test_replay)
+  test('osd_swayosd_dbus_wire', test_osd_dbus)
+  test('fuzz_config_regression', fuzz_config_test, args: files('tests/fuzz/corpus/config/valid_rich.toml', 'tests/fuzz/corpus/config/edge_overflow.toml'))
+  test('fuzz_evdev_regression', fuzz_evdev_test, args: files('tests/fuzz/corpus/evdev/seed_4f.bin', 'tests/fuzz/corpus/evdev/seed_semimt.bin'))
+  test('fuzz_ipc_regression', fuzz_ipc_test, args: files('tests/fuzz/corpus/ipc/subscribe_dry.json', 'tests/fuzz/corpus/ipc/dgram_app_vol.txt'))
 endif

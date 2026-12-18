@@ -184,6 +184,7 @@ fn sync_globals_to_ui(ui: &PrecislideStudio, cfg: &StudioConfig, live_vel: f64) 
     ui.set_rearm_after_zero(cfg.rearm_after_zero);
     ui.set_ignore_when_locked(cfg.ignore_when_locked);
     ui.set_engine_mode(cfg.mode.clone().into());
+    ui.set_osd_backend_pref(cfg.osd_backend_pref.clone().into());
 
     ui.set_curve_shape(cfg.curve.shape.clone().into());
     ui.set_v_low(cfg.curve.v_low as f32);
@@ -531,6 +532,7 @@ fn main() -> Result<(), slint::PlatformError> {
             let Some(u) = ui_weak.upgrade() else { return };
             let mut s = st.borrow_mut();
             s.cfg.mode = u.get_engine_mode().to_string();
+            s.cfg.osd_backend_pref = u.get_osd_backend_pref().to_string();
             s.cfg.natural_scroll = u.get_natural_scroll();
             s.cfg.allow_two_finger = u.get_allow_two_finger();
             s.cfg.allow_edge_gestures = u.get_allow_edge_gestures();

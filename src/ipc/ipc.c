@@ -78,47 +78,54 @@ void ps_ipc_server_close(int sfd, const char *socket_path) {
     if (socket_path && *socket_path) unlink(socket_path);
 }
 
+static int cmd_prefix_eq(const char *msg, const char *kw) {
+    size_t len = strlen(kw);
+    if (strncmp(msg, kw, len) != 0) return 0;
+    char next = msg[len];
+    return next == '\0' || next == ' ' || next == '\t' || next == '\n' || next == '\r';
+}
+
 int ps_ipc_parse_message(const char *msg, PsIpcCommand *cmd) {
     if (!msg || !cmd) return -1;
     memset(cmd, 0, sizeof(*cmd));
 
-    if (strncmp(msg, "stop", 4) == 0) {
+    if (cmd_prefix_eq(msg, "stop")) {
         cmd->type = PS_IPC_STOP;
         return 0;
     }
-    if (strncmp(msg, "status", 6) == 0) {
+    if (cmd_prefix_eq(msg, "status")) {
         cmd->type = PS_IPC_STATUS;
         return 0;
     }
-    if (strncmp(msg, "reload", 6) == 0) {
+    if (cmd_prefix_eq(msg, "reload")) {
         cmd->type = PS_IPC_RELOAD;
         return 0;
     }
-    if (strncmp(msg, "ping", 4) == 0) {
+    if (cmd_prefix_eq(msg, "ping")) {
         cmd->type = PS_IPC_PING;
         return 0;
     }
-    if (strncmp(msg, "explain", 7) == 0) {
+    if (cmd_prefix_eq(msg, "explain")) {
         cmd->type = PS_IPC_EXPLAIN;
         return 0;
     }
-    if (strncmp(msg, "targets", 7) == 0) {
+    if (cmd_prefix_eq(msg, "targets")) {
         cmd->type = PS_IPC_TARGETS;
         return 0;
     }
-    if (strncmp(msg, "profile", 7) == 0) {
+    if (cmd_prefix_eq(msg, "profile")) {
         cmd->type = PS_IPC_PROFILE;
         const char *p = msg + 7;
         while (*p == ' ' || *p == '\t') p++;
         if (!*p) return -1;
         snprintf(cmd->arg, sizeof(cmd->arg), "%s", p);
         size_t len = strlen(cmd->arg);
-        while (len > 0 && (cmd->arg[len - 1] == '\n' || cmd->arg[len - 1] == ' ')) {
+        while (len > 0 && (cmd->arg[len - 1] == '\n' || cmd->arg[len - 1] == '\r' || cmd->arg[len - 1] == ' ')) {
             cmd->arg[--len] = '\0';
         }
         return cmd->arg[0] ? 0 : -1;
     }
-    if (strncmp(msg, "start", 5) == 0) {
+    if (cmd_prefix_eq(msg, "start")) {
         cmd->type = PS_IPC_START;
         if (strstr(msg, "bright_ext") != NULL) {
             cmd->target = PS_TARGET_BRIGHT_EXT;
@@ -157,6 +164,30 @@ int ps_ipc_parse_message(const char *msg, PsIpcCommand *cmd) {
         return cmd->target != PS_TARGET_NONE ? 0 : -1;
     }
 
+    return -1;
+}
+
+int ps_ipc_parse_stream_op(const char *line, PsIpcStreamOp *op) {
+    if (!line || !op) return -1;
+    memset(op, 0, sizeof(*op));
+    if (strstr(line, "\"hello\"") != NULL) {
+        op->kind = PS_STREAM_HELLO;
+        return 0;
+    }
+    if (strstr(line, "\"probe_targets\"") != NULL) {
+        op->kind = PS_STREAM_PROBE_TARGETS;
+        return 0;
+    }
+    if (strstr(line, "\"subscribe\"") != NULL) {
+        op->kind = PS_STREAM_SUBSCRIBE;
+        op->telemetry = (strstr(line, "\"telemetry\":false") == NULL) ? 1 : 0;
+        op->dry_run = (strstr(line, "\"dry_run\":true") != NULL) ? 1 : 0;
+        return 0;
+    }
+    if (strstr(line, "\"reload\"") != NULL) {
+        op->kind = PS_STREAM_RELOAD;
+        return 0;
+    }
     return -1;
 }
 

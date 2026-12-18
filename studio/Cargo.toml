@@ -1,6 +1,6 @@
 [package]
 name = "precislide-studio"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2021"
 description = "Everyday multi-finger touchpad customization studio for precislide"
 license = "MIT"

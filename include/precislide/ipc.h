@@ -44,6 +44,20 @@ typedef struct {
     PsIpcStreamClient clients[PS_IPC_STREAM_MAX_CLIENTS];
 } PsIpcStreamHub;
 
+typedef enum {
+    PS_STREAM_NONE = 0,
+    PS_STREAM_HELLO,
+    PS_STREAM_PROBE_TARGETS,
+    PS_STREAM_SUBSCRIBE,
+    PS_STREAM_RELOAD
+} PsIpcStreamOpKind;
+
+typedef struct {
+    PsIpcStreamOpKind kind;
+    int telemetry;
+    int dry_run;
+} PsIpcStreamOp;
+
 typedef void (*PsIpcStreamLineCb)(void *ctx, PsIpcStreamClient *cli, const char *line);
 
 int ps_ipc_acquire_lock(const char *lock_path);
@@ -54,6 +68,7 @@ void ps_ipc_server_close(int sfd, const char *socket_path);
 int ps_ipc_server_recv(int sfd, PsIpcCommand *cmd);
 int ps_ipc_server_reply(int sfd, const PsIpcCommand *cmd, const char *payload);
 int ps_ipc_parse_message(const char *msg, PsIpcCommand *cmd);
+int ps_ipc_parse_stream_op(const char *line, PsIpcStreamOp *op);
 
 void ps_ipc_derive_stream_path(const char *dgram_path, char *out, size_t cap);
 int ps_ipc_stream_open(PsIpcStreamHub *hub, const char *stream_path);

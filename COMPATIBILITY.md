@@ -3,8 +3,8 @@
 Goal: **Zero hard lock-in** to any single Linux distribution, init system, display server, desktop environment, compositor, audio daemon, or touchpad vendor.
 
 Legend:
-- **Implemented (`v0.1`–`v0.6`)**: Built, tested, and shipping in the repository.
-- **Planned (`v0.7+` / `v1.0`)**: Future ecosystem additions (see `ROADMAP.md`).
+- **Implemented (`v0.1`–`v0.8`)**: Built, tested, and shipping in the repository.
+- **Planned (`v0.9+` / `v1.0`)**: Future ecosystem additions (see `ROADMAP.md`).
 
 ---
 
@@ -59,7 +59,7 @@ Ordered auto-probe ensures instant zero-root adjustment everywhere:
 | **GNOME Shell OSD** | GNOME | Session D-Bus `org.gnome.Shell.ShowOSD` | **Implemented (v0.2)** |
 | **`org.freedesktop.Notifications`** | Mako, Dunst, SwayNC, XFCE Notifyd, MATE, Cinnamon, COSMIC | `libdbus-1` synchronous replace-ID + `value` int hint (progress bar) | **Implemented (v0.2)** |
 | **Wob (`WOBSOCK`)** | Sway, Hyprland, Niri, River, Wayfire (`wlr-layer-shell`) | Non-blocking `O_WRONLY \| O_NONBLOCK` FIFO line write (`< 2 us`) | **Implemented (v0.7)** |
-| **SwayOSD** | Sway, Hyprland compositors | Socket / D-Bus progress adapter | Planned (`v0.7+`) |
+| **SwayOSD** | Sway, Hyprland, River (`swayosd-server`) | Zero-fork Session D-Bus `org.erikreider.swayosd-server` `HandleAction` (`CUSTOM-PROGRESS`) | **Implemented (v0.8)** |
 | **Silent (`none`)** | Minimal / bar-driven setups (Waybar, Polybar, Eww) | Config `osd = "none"` | **Implemented (v0.2)** |
 
 ---

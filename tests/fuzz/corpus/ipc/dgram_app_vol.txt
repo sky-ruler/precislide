@@ -1,0 +1,1 @@
+start app_vol:spotify dir=-1

@@ -36,6 +36,7 @@ pub struct StudioConfig {
     pub max_volume_pct: i32,
     pub min_brightness_pct: i32,
     pub bright_dbus_max_hz: i32,
+    pub osd_backend_pref: String,
     pub curve: CurveParams,
     pub gestures: Vec<GestureRuleItem>,
     raw_doc: Value,
@@ -56,6 +57,7 @@ impl Default for StudioConfig {
             max_volume_pct: 100,
             min_brightness_pct: 0,
             bright_dbus_max_hz: 0,
+            osd_backend_pref: "auto".into(),
             curve: CurveParams::default(),
             gestures: build_preset_gestures("essentials"),
             raw_doc: Value::Table(Map::new()),
@@ -304,6 +306,9 @@ pub fn load_config() -> (StudioConfig, Option<String>) {
             cfg.min_brightness_pct = get_i32(sm, "min_brightness_pct", 0);
             cfg.bright_dbus_max_hz = get_i32(sm, "bright_dbus_max_hz", 0);
         }
+        if let Some(bk) = root.get("backends").and_then(|v| v.as_table()) {
+            cfg.osd_backend_pref = get_str(bk, "osd", "auto");
+        }
         if let Some(arr) = root.get("gesture").and_then(|v| v.as_array()) {
             let mut rules = Vec::new();
             for (idx, item) in arr.iter().enumerate() {
@@ -468,6 +473,10 @@ pub fn save_config_atomic(cfg: &StudioConfig) -> Result<(), String> {
             Value::Integer(cfg.bright_dbus_max_hz as i64),
         );
     }
+    if cfg.osd_backend_pref != "auto" || root.contains_key("backends") {
+        let bk = ensure_table(&mut root, "backends");
+        bk.insert("osd".into(), Value::String(cfg.osd_backend_pref.clone()));
+    }
 
     let mut garr = Vec::with_capacity(cfg.gestures.len());
     for g in &cfg.gestures {
@@ -609,5 +618,24 @@ cooldown_ms = 90
         t.insert("enabled".into(), Value::Boolean(rule.enabled));
         assert!(t.contains_key("step_pos"));
         assert_eq!(t.get("cooldown_ms").and_then(|v| v.as_integer()), Some(90));
+    }
+
+    #[test]
+    fn osd_backend_pref_parses_from_backends_table() {
+        let raw_toml = r#"
+[general]
+mode = "standalone"
+
+[backends]
+osd = "swayosd"
+"#;
+        let doc: Value = toml::from_str(raw_toml).unwrap();
+        let root = doc.as_table().unwrap();
+        let osd = root
+            .get("backends")
+            .and_then(|v| v.as_table())
+            .map(|b| get_str(b, "osd", "auto"))
+            .unwrap();
+        assert_eq!(osd, "swayosd");
     }
 }

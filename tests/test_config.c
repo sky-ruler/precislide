@@ -161,6 +161,19 @@ int main(void) {
     ps_log_set_level(PS_LOG_INFO);
     unlink(ipc_cfg);
 
+    /* Zero-I/O ps_config_load_string + SwayOSD backend + NaN/overflow clamping */
+    const char *mem_toml =
+        "mode = \"standalone\"\n"
+        "fingers = 999999999999\n"
+        "[backends]\nosd = \"swayosd\"\n"
+        "[curve]\nv_low = nan\nref_span_mm = -50.0\n"
+        "[[gesture]]\nid = \"bad_f\"\nfingers = 99999999999\ntype = \"tap\"\naction = \"mpris\"\ntarget = \"PlayPause\"\n";
+    PrecislideConfig mc;
+    assert(ps_config_load_string(&mc, mem_toml, strlen(mem_toml), 0) == 0);
+    assert(strcmp(mc.osd_backend, "swayosd") == 0);
+    assert(mc.curve.v_low >= 0.0 && mc.curve.ref_span_mm >= 15.0);
+    assert(ps_config_validate(&mc, rep, sizeof(rep), &warns) == -1);
+
     printf("test_config: all assertions passed\n");
     return 0;
 }

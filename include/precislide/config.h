@@ -154,6 +154,7 @@ typedef struct {
 
 void ps_config_defaults(PrecislideConfig *cfg);
 int ps_config_load(PrecislideConfig *cfg, const char *explicit_path, int load_profile_defaults);
+int ps_config_load_string(PrecislideConfig *cfg, const char *toml_text, size_t len, int load_profile_defaults);
 int ps_config_validate(const PrecislideConfig *cfg, char *report_buf, size_t report_cap, int *warn_count);
 const PsDeviceRule *ps_config_find_device_rule(const PrecislideConfig *cfg, const char *name, const char *path);
 

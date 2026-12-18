@@ -1,4 +1,4 @@
-.TH PRECISLIDE.TOML 5 "December 2026" "precislide 0.7.0" "File Formats"
+.TH PRECISLIDE.TOML 5 "December 2026" "precislide 0.8.0" "File Formats"
 .SH NAME
 precislide.toml \- Configuration format for precislide
 .SH LOCATION
@@ -33,6 +33,9 @@ Integer \fB1\fR to \fB5\fR.
 .TP
 .B action
 \fB"slider"\fR, \fB"rel_scroll"\fR, \fB"key"\fR, \fB"key_hold"\fR, \fB"mouse_btn"\fR, \fB"mpris"\fR, \fB"exec"\fR.
+.TP
+.B osd
+Backend selector inside \fB[backends]\fR: \fB"auto"\fR, \fB"kde"\fR, \fB"gnome"\fR, \fB"swayosd"\fR, \fB"wob"\fR, \fB"notify"\fR, or \fB"none"\fR.
 .TP
 .B target
 Slider or target name: \fB"vol"\fR, \fB"bright"\fR, \fB"bright_ext"\fR, \fB"kbd_bright"\fR, \fB"mic"\fR, \fB"app_vol:focused"\fR, \fB"media_scrub"\fR, \fB"zoom"\fR, \fB"scroll_v"\fR, \fB"scroll_h"\fR, \fB"PlayPause"\fR, \fB"BTN_MIDDLE"\fR, \fB"pipe:<path>"\fR, \fB"unix:<path>"\fR.

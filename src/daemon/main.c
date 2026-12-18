@@ -577,7 +577,10 @@ static void build_targets_json(const StreamHandlerCtx *sh, char *buf, size_t cap
 static void stream_line_cb(void *ctx, PsIpcStreamClient *cli, const char *line) {
     StreamHandlerCtx *sh = (StreamHandlerCtx *)ctx;
     if (!sh || !cli || !line) return;
-    if (strstr(line, "\"hello\"") != NULL) {
+    PsIpcStreamOp op;
+    if (ps_ipc_parse_stream_op(line, &op) != 0) return;
+
+    if (op.kind == PS_STREAM_HELLO) {
         char resp[640];
         char peers[128] = "";
         int peer_cnt = ps_ctx_detect_competing_daemons(peers, sizeof(peers));
@@ -599,16 +602,16 @@ static void stream_line_cb(void *ctx, PsIpcStreamClient *cli, const char *line) 
                          sh->st->actions ? sh->st->actions->uinput_ready : 0,
                          peer_cnt);
         if (n > 0) ps_ipc_stream_send_line(cli, resp, (size_t)n);
-    } else if (strstr(line, "\"probe_targets\"") != NULL) {
+    } else if (op.kind == PS_STREAM_PROBE_TARGETS) {
         char resp[2048];
         build_targets_json(sh, resp, sizeof(resp));
         ps_ipc_stream_send_line(cli, resp, strlen(resp));
-    } else if (strstr(line, "\"subscribe\"") != NULL) {
-        cli->subscribed_telemetry = (strstr(line, "\"telemetry\":false") == NULL) ? 1 : 0;
-        cli->dry_run = (strstr(line, "\"dry_run\":true") != NULL) ? 1 : 0;
+    } else if (op.kind == PS_STREAM_SUBSCRIBE) {
+        cli->subscribed_telemetry = op.telemetry;
+        cli->dry_run = op.dry_run;
         const char *ok = "{\"op\":\"subscribed\",\"ok\":true}\n";
         ps_ipc_stream_send_line(cli, ok, strlen(ok));
-    } else if (strstr(line, "\"reload\"") != NULL) {
+    } else if (op.kind == PS_STREAM_RELOAD) {
         g_reload = 1;
         const char *ok = "{\"op\":\"reloading\",\"ok\":true}\n";
         ps_ipc_stream_send_line(cli, ok, strlen(ok));

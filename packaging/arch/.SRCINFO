@@ -1,6 +1,6 @@
 pkgbase = precislide
 	pkgdesc = Universal Linux multi-finger touchpad gestures, continuous hardware sliders, and configuration studio
-	pkgver = 0.7.0
+	pkgver = 0.8.0
 	pkgrel = 1
 	url = https://github.com/sky-ruler/precislide
 	arch = x86_64
@@ -26,7 +26,7 @@ pkgbase = precislide
 	depends = libglvnd
 	optdepends = ddcutil: external monitor brightness control
 	optdepends = pipewire: per-app audio sliders
-	source = precislide-0.7.0.tar.gz::https://github.com/sky-ruler/precislide/archive/refs/tags/v0.7.0.tar.gz
+	source = precislide-0.8.0.tar.gz::https://github.com/sky-ruler/precislide/archive/refs/tags/v0.8.0.tar.gz
 	sha256sums = SKIP
 
 pkgname = precislide

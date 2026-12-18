@@ -7,6 +7,7 @@
 #ifdef PRECISLIDE_HAVE_DBUS
 extern PsOsdBackend ps_osd_kde;
 extern PsOsdBackend ps_osd_gnome;
+extern PsOsdBackend ps_osd_swayosd;
 extern PsOsdBackend ps_osd_notify;
 #endif
 extern PsOsdBackend ps_osd_wob;
@@ -46,6 +47,7 @@ PsOsdBackend *ps_osd_select(const PrecislideConfig *cfg) {
 #ifdef PRECISLIDE_HAVE_DBUS
         &ps_osd_kde,
         &ps_osd_gnome,
+        &ps_osd_swayosd,
 #endif
         &ps_osd_wob,
 #ifdef PRECISLIDE_HAVE_DBUS

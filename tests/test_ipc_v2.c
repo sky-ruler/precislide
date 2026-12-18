@@ -36,6 +36,15 @@ int main(void) {
 
     assert(ps_ipc_parse_message("targets", &cmd) == 0);
     assert(cmd.type == PS_IPC_TARGETS);
+    assert(ps_ipc_parse_message("stopped", &cmd) == -1);
+
+    PsIpcStreamOp op;
+    assert(ps_ipc_parse_stream_op("{\"op\":\"hello\"}", &op) == 0 && op.kind == PS_STREAM_HELLO);
+    assert(ps_ipc_parse_stream_op("{\"op\":\"probe_targets\"}", &op) == 0 && op.kind == PS_STREAM_PROBE_TARGETS);
+    assert(ps_ipc_parse_stream_op("{\"op\":\"subscribe\",\"telemetry\":false,\"dry_run\":true}", &op) == 0 &&
+           op.kind == PS_STREAM_SUBSCRIBE && op.telemetry == 0 && op.dry_run == 1);
+    assert(ps_ipc_parse_stream_op("{\"op\":\"reload\"}", &op) == 0 && op.kind == PS_STREAM_RELOAD);
+    assert(ps_ipc_parse_stream_op("{\"op\":\"unknown\"}", &op) == -1);
 
     /* 3. Per-app PipeWire/Pulse stream matching */
     PsAudioEntry se = {

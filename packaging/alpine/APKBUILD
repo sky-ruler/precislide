@@ -1,7 +1,7 @@
 # Contributor: sky-ruler <skyruler3281@gmail.com>
 # Maintainer: sky-ruler <skyruler3281@gmail.com>
 pkgname=precislide
-pkgver=0.7.0
+pkgver=0.8.0
 pkgrel=0
 pkgdesc="Universal Linux multi-finger touchpad gestures and hardware-smooth continuous sliders"
 url="https://github.com/sky-ruler/precislide"

@@ -28,6 +28,11 @@ jobs:
         run: |
           make CC=${{ matrix.cc }} CFLAGS="${{ env.STRICT_CFLAGS }}" test
           ./build/precislided --bench 200000
+      - name: Run libFuzzer (ASan+UBSan) across config, evdev & IPC
+        if: matrix.cc == 'clang'
+        run: |
+          sudo apt-get install -y clang
+          make FUZZ_CC=clang FUZZ_SECONDS=10 fuzz
       - name: Run everyday-user install -> live IPC v2 -> revert E2E test
         run: bash ./tests/test_everyday_user.sh
 

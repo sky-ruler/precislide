@@ -87,6 +87,7 @@ CORE_SRCS := \
 	src/backends/bright/bright_registry.c \
 	src/backends/osd/osd_kde.c \
 	src/backends/osd/osd_gnome.c \
+	src/backends/osd/osd_swayosd.c \
 	src/backends/osd/osd_wob.c \
 	src/backends/osd/osd_notify.c \
 	src/backends/osd/osd_registry.c
@@ -106,9 +107,20 @@ TEST_BINS := \
 	$(BUILD_DIR)/test_config \
 	$(BUILD_DIR)/test_input \
 	$(BUILD_DIR)/test_ipc_v2 \
-	$(BUILD_DIR)/test_replay
+	$(BUILD_DIR)/test_replay \
+	$(BUILD_DIR)/test_osd_dbus \
+	$(BUILD_DIR)/fuzz_config_test \
+	$(BUILD_DIR)/fuzz_evdev_test \
+	$(BUILD_DIR)/fuzz_ipc_test
 
-.PHONY: all test bench e2e studio studio-test install install-studio install-all install-udev uninstall clean
+FUZZ_CC ?= clang
+FUZZ_SECONDS ?= 5
+FUZZ_CFLAGS ?= -O1 -g -fno-omit-frame-pointer -fsanitize=fuzzer,address,undefined -Wall -Wextra -Wpedantic -Wshadow -Werror -std=c11 -D_POSIX_C_SOURCE=200809L
+
+DBUS_TEST_CFLAGS := $(if $(filter 1,$(WITH_DBUS)),-DPRECISLIDE_HAVE_DBUS=1 $(shell $(PKG_CONFIG) --cflags dbus-1))
+DBUS_TEST_LIBS := $(if $(filter 1,$(WITH_DBUS)),$(shell $(PKG_CONFIG) --libs dbus-1))
+
+.PHONY: all test bench fuzz e2e studio studio-test install install-studio install-all install-udev uninstall clean
 
 all: $(DAEMON_BIN) $(CTL_BIN)
 
@@ -144,12 +156,41 @@ $(BUILD_DIR)/test_replay: tests/test_replay.c src/input/evdev_input.c src/gestur
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(LDFLAGS) $^ -o $@ -lm
 
+$(BUILD_DIR)/test_osd_dbus: tests/test_osd_dbus.c src/backends/osd/osd_swayosd.c src/backends/dbus_common.c src/core/log.c
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(CFLAGS) $(CPPFLAGS) $(DBUS_TEST_CFLAGS) $(LDFLAGS) $^ -o $@ -lm $(DBUS_TEST_LIBS)
+
+$(BUILD_DIR)/fuzz_config_test: tests/fuzz/fuzz_driver.c tests/fuzz/fuzz_config.c src/config/config.c src/core/curve.c src/core/log.c src/actions/uinput_device.c
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(CFLAGS) $(CPPFLAGS) $(LDFLAGS) $^ -o $@ -lm
+
+$(BUILD_DIR)/fuzz_evdev_test: tests/fuzz/fuzz_driver.c tests/fuzz/fuzz_evdev.c src/input/evdev_input.c src/gesture/matcher.c src/gesture/classifier.c src/config/config.c src/core/curve.c src/core/filter.c src/core/log.c src/actions/uinput_device.c src/ipc/ipc.c
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(CFLAGS) $(CPPFLAGS) $(LDFLAGS) $^ -o $@ -lm
+
+$(BUILD_DIR)/fuzz_ipc_test: tests/fuzz/fuzz_driver.c tests/fuzz/fuzz_ipc.c src/ipc/ipc.c src/core/log.c
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(CFLAGS) $(CPPFLAGS) $(LDFLAGS) $^ -o $@ -lm
+
 test: $(TEST_BINS)
 	./$(BUILD_DIR)/test_curve
 	./$(BUILD_DIR)/test_config
 	./$(BUILD_DIR)/test_input
 	./$(BUILD_DIR)/test_ipc_v2
 	./$(BUILD_DIR)/test_replay
+	./$(BUILD_DIR)/test_osd_dbus
+	./$(BUILD_DIR)/fuzz_config_test tests/fuzz/corpus/config/*
+	./$(BUILD_DIR)/fuzz_evdev_test tests/fuzz/corpus/evdev/*
+	./$(BUILD_DIR)/fuzz_ipc_test tests/fuzz/corpus/ipc/*
+
+fuzz:
+	@mkdir -p $(BUILD_DIR)/fuzz_out/config $(BUILD_DIR)/fuzz_out/evdev $(BUILD_DIR)/fuzz_out/ipc
+	$(FUZZ_CC) $(FUZZ_CFLAGS) $(CPPFLAGS) tests/fuzz/fuzz_config.c src/config/config.c src/core/curve.c src/core/log.c src/actions/uinput_device.c -lm -o $(BUILD_DIR)/fuzz_config
+	$(FUZZ_CC) $(FUZZ_CFLAGS) $(CPPFLAGS) tests/fuzz/fuzz_evdev.c src/input/evdev_input.c src/gesture/matcher.c src/gesture/classifier.c src/config/config.c src/core/curve.c src/core/filter.c src/core/log.c src/actions/uinput_device.c src/ipc/ipc.c -lm -o $(BUILD_DIR)/fuzz_evdev
+	$(FUZZ_CC) $(FUZZ_CFLAGS) $(CPPFLAGS) tests/fuzz/fuzz_ipc.c src/ipc/ipc.c src/core/log.c -lm -o $(BUILD_DIR)/fuzz_ipc
+	./$(BUILD_DIR)/fuzz_config -artifact_prefix=$(BUILD_DIR)/fuzz_out/crash_cfg_ -max_total_time=$(FUZZ_SECONDS) $(BUILD_DIR)/fuzz_out/config tests/fuzz/corpus/config
+	./$(BUILD_DIR)/fuzz_evdev -artifact_prefix=$(BUILD_DIR)/fuzz_out/crash_evdev_ -max_total_time=$(FUZZ_SECONDS) $(BUILD_DIR)/fuzz_out/evdev tests/fuzz/corpus/evdev
+	./$(BUILD_DIR)/fuzz_ipc -artifact_prefix=$(BUILD_DIR)/fuzz_out/crash_ipc_ -max_total_time=$(FUZZ_SECONDS) $(BUILD_DIR)/fuzz_out/ipc tests/fuzz/corpus/ipc
 
 bench: $(DAEMON_BIN)
 	./$(DAEMON_BIN) --bench 100000
