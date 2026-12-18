@@ -177,6 +177,30 @@ pub fn build_preset_gestures(preset: &str) -> Vec<GestureRuleItem> {
                 "PlayPause",
             ),
         ],
+        "gnome" => vec![
+            new_rule("vol_4f_default", 4, "swipe", "up_down", "slider", "vol"),
+            new_rule(
+                "bright_4f_default",
+                4,
+                "swipe",
+                "left_right",
+                "slider",
+                "bright",
+            ),
+            new_rule(
+                "media_4f_tap_default",
+                4,
+                "tap",
+                "any",
+                "mpris",
+                "PlayPause",
+            ),
+            new_rule("play_4f_hold", 4, "hold", "any", "mpris", "PlayPause"),
+            new_rule("mid_click_3f", 3, "tap", "any", "mouse_btn", "BTN_MIDDLE"),
+            new_rule("pinch_zoom_2f", 2, "pinch", "in_out", "slider", "zoom"),
+            new_rule("bright_edge_1f", 1, "swipe", "up_down", "slider", "bright")
+                .with_zone("right_edge"),
+        ],
         _ => vec![
             new_rule("vol_4f_default", 4, "swipe", "up_down", "slider", "vol"),
             new_rule(
@@ -204,6 +228,16 @@ pub fn build_preset_gestures(preset: &str) -> Vec<GestureRuleItem> {
                 .with_zone("right_edge"),
         ],
     }
+}
+
+pub fn has_gnome_3f_overlap(cfg: &StudioConfig) -> bool {
+    let de = env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+    if !de.contains("GNOME") || cfg.mode == "ipc_only" {
+        return false;
+    }
+    cfg.gestures
+        .iter()
+        .any(|g| g.enabled && g.fingers == 3 && g.gtype == "swipe")
 }
 
 pub fn config_path() -> PathBuf {
@@ -637,5 +671,14 @@ osd = "swayosd"
             .map(|b| get_str(b, "osd", "auto"))
             .unwrap();
         assert_eq!(osd, "swayosd");
+    }
+
+    #[test]
+    fn gnome_safe_preset_avoids_three_finger_swipes() {
+        let g = build_preset_gestures("gnome");
+        assert!(!g.is_empty());
+        assert!(!g
+            .iter()
+            .any(|r| r.enabled && r.fingers == 3 && r.gtype == "swipe"));
     }
 }

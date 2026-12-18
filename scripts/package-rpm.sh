@@ -41,7 +41,7 @@ rotations, edge zones, and per-app rules across Linux desktops.
 make PREFIX=%{_prefix} all
 
 %install
-make PREFIX=%{_prefix} MANDIR=%{_mandir} SYSTEMD_USER_DIR=%{_userunitdir} UDEV_RULES_DIR=%{_udevrulesdir} DESTDIR=%{buildroot} install install-udev
+make PREFIX=%{_prefix} MANDIR=%{_mandir} SYSTEMD_USER_DIR=%{_userunitdir} AUTOSTART_DIR=/etc/xdg/autostart UDEV_RULES_DIR=%{_udevrulesdir} DESTDIR=%{buildroot} install install-udev
 if [ "${HAVE_STUDIO}" = "1" ] && [ -f "%{_sourcedir}/precislide-studio" ]; then
   install -d %{buildroot}%{_bindir} %{buildroot}%{_datadir}/applications
   install -m 0755 %{_sourcedir}/precislide-studio %{buildroot}%{_bindir}/precislide-studio
@@ -49,7 +49,13 @@ if [ "${HAVE_STUDIO}" = "1" ] && [ -f "%{_sourcedir}/precislide-studio" ]; then
 fi
 
 %post
+rm -f %{_udevrulesdir}/90-precislide.rules /etc/udev/rules.d/90-precislide.rules 2>/dev/null || :
 /usr/bin/udevadm control --reload-rules >/dev/null 2>&1 || :
+/usr/bin/udevadm trigger --subsystem-match=input --action=change >/dev/null 2>&1 || :
+/usr/bin/udevadm trigger --subsystem-match=misc --action=change >/dev/null 2>&1 || :
+/usr/bin/udevadm trigger --subsystem-match=i2c-dev --action=change >/dev/null 2>&1 || :
+/usr/bin/udevadm trigger --subsystem-match=backlight --action=add >/dev/null 2>&1 || :
+/usr/bin/udevadm trigger --subsystem-match=leds --action=add >/dev/null 2>&1 || :
 
 %files
 %license LICENSE
@@ -71,7 +77,8 @@ fi
 %{_datadir}/zsh/site-functions/_precislide
 %{_datadir}/fish/vendor_completions.d/precislide.fish
 %{_userunitdir}/precislided.service
-%{_udevrulesdir}/90-precislide.rules
+%config(noreplace) /etc/xdg/autostart/precislide-daemon.desktop
+%{_udevrulesdir}/60-precislide.rules
 
 %changelog
 * ${RPM_DATE} sky-ruler <skyruler3281@gmail.com> - ${VERSION}-1

@@ -16,7 +16,17 @@ if [[ ! -f "${DEFAULT_REPO_DIR}/Makefile" ]]; then
     fi
 fi
 
-PREFIX="${PRECISLIDE_PREFIX:-$HOME/.local}"
+if [[ -z "${PRECISLIDE_PREFIX:-}" ]]; then
+    if [[ "${SCRIPT_DIR}" == "/usr/bin" || "${SCRIPT_DIR}" == "/bin" ]]; then
+        PREFIX="/usr"
+    elif [[ "${SCRIPT_DIR}" == "/usr/local/bin" ]]; then
+        PREFIX="/usr/local"
+    else
+        PREFIX="$HOME/.local"
+    fi
+else
+    PREFIX="${PRECISLIDE_PREFIX}"
+fi
 BINDIR="${PREFIX}/bin"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/precislide"
 CFG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
@@ -24,9 +34,27 @@ DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 BASELINE_DIR="${STATE_DIR}/baseline"
 FLAG_FILE="${STATE_DIR}/installed.flag"
 SYSTEMD_USER_DIR="${CFG_HOME}/systemd/user"
+AUTOSTART_DIR="${CFG_HOME}/autostart"
 REVERT_DESKTOP="${DATA_HOME}/applications/precislide-revert.desktop"
 APP_DESKTOP="${DATA_HOME}/applications/precislide-studio.desktop"
 REPO_SLUG="${PRECISLIDE_REPO:-sky-ruler/precislide}"
+
+is_system_package() {
+    [[ "${PREFIX}" == "/usr" ]] && return 0
+    return 1
+}
+
+system_pkg_upgrade_hint() {
+    if command -v dpkg >/dev/null 2>&1 && dpkg -S "${BINDIR}/precislided" >/dev/null 2>&1; then
+        echo "apt (download latest .deb from GitHub Releases and run: sudo apt install ./precislide_<ver>_amd64.deb)"
+    elif command -v rpm >/dev/null 2>&1 && rpm -qf "${BINDIR}/precislided" >/dev/null 2>&1; then
+        echo "dnf (download latest .rpm from GitHub Releases and run: sudo dnf install ./precislide-<ver>-1.*.rpm)"
+    elif command -v pacman >/dev/null 2>&1 && pacman -Qo "${BINDIR}/precislided" >/dev/null 2>&1; then
+        echo "pacman / AUR (upgrade your system precislide package)"
+    else
+        echo "your system package manager"
+    fi
+}
 
 notify_user() {
     local msg="$1"
@@ -101,12 +129,12 @@ cmd_install() {
         esac
     done
 
-    if [[ ! -f "${repo_dir}/Makefile" && ! -x "${BINDIR}/precislided" ]]; then
+    if ! is_system_package && [[ ! -f "${repo_dir}/Makefile" && ! -x "${BINDIR}/precislided" ]]; then
         echo "Cannot locate precislide source tree at ${repo_dir}. Pass --repo <path>." >&2
         exit 1
     fi
 
-    if [[ -f "${repo_dir}/Makefile" ]]; then
+    if ! is_system_package && [[ -f "${repo_dir}/Makefile" ]]; then
         make -C "${repo_dir}" all
     fi
 
@@ -122,24 +150,27 @@ cmd_install() {
         backup_file "${CFG_HOME}/fusuma/config.yml" "config/fusuma/config.yml"
         backup_file "${SYSTEMD_USER_DIR}/precislided.service" "systemd/precislided.service"
         backup_file "${SYSTEMD_USER_DIR}/gesture-sliderd.service" "systemd/gesture-sliderd.service"
-        backup_file "${BINDIR}/precislide" "bin/precislide"
-        backup_file "${BINDIR}/precislided" "bin/precislided"
-        backup_file "${BINDIR}/precislide-ctl" "bin/precislide-ctl"
-        backup_file "${BINDIR}/precislide-studio" "bin/precislide-studio"
-        backup_file "${BINDIR}/precislide-setup" "bin/precislide-setup"
-        backup_file "${PREFIX}/share/precislide/config.toml.example" "share/precislide/config.toml.example"
         backup_file "${REVERT_DESKTOP}" "applications/precislide-revert.desktop"
-        backup_file "${APP_DESKTOP}" "applications/precislide-studio.desktop"
-        backup_file "${DATA_HOME}/icons/hicolor/scalable/apps/io.github.sky_ruler.precislide.svg" \
-            "icons/io.github.sky_ruler.precislide.svg"
-        backup_file "${DATA_HOME}/metainfo/io.github.sky_ruler.precislide.metainfo.xml" \
-            "metainfo/io.github.sky_ruler.precislide.metainfo.xml"
-        backup_file "${PREFIX}/share/man/man1/precislide.1" "man/man1/precislide.1"
-        backup_file "${PREFIX}/share/man/man5/precislide.toml.5" "man/man5/precislide.toml.5"
-        backup_file "${PREFIX}/share/man/man8/precislided.8" "man/man8/precislided.8"
-        backup_file "${PREFIX}/share/bash-completion/completions/precislide" "completions/precislide.bash"
-        backup_file "${PREFIX}/share/zsh/site-functions/_precislide" "completions/_precislide"
-        backup_file "${PREFIX}/share/fish/vendor_completions.d/precislide.fish" "completions/precislide.fish"
+        if ! is_system_package; then
+            backup_file "${AUTOSTART_DIR}/precislide-daemon.desktop" "autostart/precislide-daemon.desktop"
+            backup_file "${BINDIR}/precislide" "bin/precislide"
+            backup_file "${BINDIR}/precislided" "bin/precislided"
+            backup_file "${BINDIR}/precislide-ctl" "bin/precislide-ctl"
+            backup_file "${BINDIR}/precislide-studio" "bin/precislide-studio"
+            backup_file "${BINDIR}/precislide-setup" "bin/precislide-setup"
+            backup_file "${PREFIX}/share/precislide/config.toml.example" "share/precislide/config.toml.example"
+            backup_file "${APP_DESKTOP}" "applications/precislide-studio.desktop"
+            backup_file "${DATA_HOME}/icons/hicolor/scalable/apps/io.github.sky_ruler.precislide.svg" \
+                "icons/io.github.sky_ruler.precislide.svg"
+            backup_file "${DATA_HOME}/metainfo/io.github.sky_ruler.precislide.metainfo.xml" \
+                "metainfo/io.github.sky_ruler.precislide.metainfo.xml"
+            backup_file "${PREFIX}/share/man/man1/precislide.1" "man/man1/precislide.1"
+            backup_file "${PREFIX}/share/man/man5/precislide.toml.5" "man/man5/precislide.toml.5"
+            backup_file "${PREFIX}/share/man/man8/precislided.8" "man/man8/precislided.8"
+            backup_file "${PREFIX}/share/bash-completion/completions/precislide" "completions/precislide.bash"
+            backup_file "${PREFIX}/share/zsh/site-functions/_precislide" "completions/_precislide"
+            backup_file "${PREFIX}/share/fish/vendor_completions.d/precislide.fish" "completions/precislide.fish"
+        fi
 
         local legacy_active="0"
         local legacy_enabled="0"
@@ -171,17 +202,24 @@ PRECISLIDE_WAS_ENABLED="${ps_enabled}"
 EOF
     fi
 
-    if [[ -f "${repo_dir}/Makefile" ]]; then
-        make -C "${repo_dir}" PREFIX="${PREFIX}" SYSTEMD_USER_DIR="${SYSTEMD_USER_DIR}" install
+    if ! is_system_package && [[ -f "${repo_dir}/Makefile" ]]; then
+        make -C "${repo_dir}" PREFIX="${PREFIX}" SYSTEMD_USER_DIR="${SYSTEMD_USER_DIR}" AUTOSTART_DIR="${AUTOSTART_DIR}" install
         install_desktop_and_studio "${repo_dir}"
     fi
-    install -d "${BINDIR}" "${CFG_HOME}/precislide" "${DATA_HOME}/applications" "${STATE_DIR}"
-    install -m 0755 "${BASH_SOURCE[0]}" "${BINDIR}/precislide-setup"
-    if [[ -f "${repo_dir}/Makefile" && -d "${repo_dir}/.git" ]]; then
-        printf '%s\n' "${repo_dir}" > "${STATE_DIR}/source_repo"
+    install -d "${CFG_HOME}/precislide" "${DATA_HOME}/applications" "${STATE_DIR}"
+    if ! is_system_package; then
+        install -d "${BINDIR}"
+        install -m 0755 "${BASH_SOURCE[0]}" "${BINDIR}/precislide-setup"
+        if [[ -f "${repo_dir}/Makefile" && -d "${repo_dir}/.git" ]]; then
+            printf '%s\n' "${repo_dir}" > "${STATE_DIR}/source_repo"
+        fi
     fi
 
     local ia_cfg="${CFG_HOME}/inputactions/config.yaml"
+    local example_cfg="${repo_dir}/presets/config.toml.example"
+    if [[ ! -f "${example_cfg}" && -f "${PREFIX}/share/precislide/config.toml.example" ]]; then
+        example_cfg="${PREFIX}/share/precislide/config.toml.example"
+    fi
     if [[ -f "${ia_cfg}" ]]; then
         if [[ ! -f "${CFG_HOME}/precislide/config.toml" ]]; then
             cat > "${CFG_HOME}/precislide/config.toml" <<'EOF'
@@ -201,8 +239,8 @@ min_brightness_pct = 0
 EOF
         fi
         sed -i -E "s#([^[:alnum:]_/-]|^)(/.*/)?gesture-ctl([[:space:]]|\$)#\1${BINDIR}/precislide-ctl\3#g" "${ia_cfg}"
-    elif [[ ! -f "${CFG_HOME}/precislide/config.toml" && -f "${repo_dir}/presets/config.toml.example" ]]; then
-        cp "${repo_dir}/presets/config.toml.example" "${CFG_HOME}/precislide/config.toml"
+    elif [[ ! -f "${CFG_HOME}/precislide/config.toml" && -f "${example_cfg}" ]]; then
+        cp "${example_cfg}" "${CFG_HOME}/precislide/config.toml"
     fi
 
     cat > "${REVERT_DESKTOP}" <<EOF
@@ -225,7 +263,10 @@ EOF
            systemctl --user is-enabled --quiet gesture-sliderd.service 2>/dev/null; then
             systemctl --user disable --now gesture-sliderd.service >/dev/null 2>&1 || true
         fi
-        systemctl --user enable --now precislided.service
+        systemctl --user enable precislided.service >/dev/null 2>&1 || true
+        systemctl --user restart precislided.service
+    elif is_system_package; then
+        echo "Note: systemd user session not detected; start 'precislided &' via your init/WM session." >&2
     fi
 
     if command -v inputactions >/dev/null 2>&1; then
@@ -239,6 +280,8 @@ EOF
 current_installed_version() {
     if [[ -x "${BINDIR}/precislided" ]]; then
         "${BINDIR}/precislided" --version 2>/dev/null | awk '{print $2}' | sed 's/^v//'
+    elif [[ -x "${SCRIPT_DIR}/precislided" ]]; then
+        "${SCRIPT_DIR}/precislided" --version 2>/dev/null | awk '{print $2}' | sed 's/^v//'
     else
         echo "0.0.0"
     fi
@@ -268,6 +311,11 @@ cmd_update() {
 
     local cur_ver
     cur_ver="$(current_installed_version)"
+
+    if [[ "${check_only}" == "0" ]] && is_system_package; then
+        echo "precislide in ${PREFIX} is managed by $(system_pkg_upgrade_hint)." >&2
+        exit 1
+    fi
 
     if [[ "${from_source}" == "1" ]]; then
         local repo_dir="${DEFAULT_REPO_DIR}"
@@ -430,6 +478,7 @@ cmd_revert() {
     restore_or_remove "config/fusuma/config.yml" "${CFG_HOME}/fusuma/config.yml"
     restore_or_remove "systemd/precislided.service" "${SYSTEMD_USER_DIR}/precislided.service"
     restore_or_remove "systemd/gesture-sliderd.service" "${SYSTEMD_USER_DIR}/gesture-sliderd.service"
+    restore_or_remove "autostart/precislide-daemon.desktop" "${AUTOSTART_DIR}/precislide-daemon.desktop"
     restore_or_remove "bin/precislide" "${BINDIR}/precislide"
     restore_or_remove "bin/precislided" "${BINDIR}/precislided"
     restore_or_remove "bin/precislide-ctl" "${BINDIR}/precislide-ctl"
@@ -498,12 +547,29 @@ cmd_uninstall() {
     if systemd_user_available; then
         systemctl --user stop precislided.service >/dev/null 2>&1 || true
         systemctl --user disable precislided.service >/dev/null 2>&1 || true
-        rm -f "${SYSTEMD_USER_DIR}/precislided.service"
+        if ! is_system_package; then
+            rm -f "${SYSTEMD_USER_DIR}/precislided.service"
+        fi
         systemctl --user daemon-reload || true
     fi
 
+    if is_system_package; then
+        rm -f "${REVERT_DESKTOP}"
+        refresh_desktop_caches
+        if [[ "${purge}" == "1" ]]; then
+            rm -rf "${CFG_HOME}/precislide" "${STATE_DIR}"
+            echo "Removed user configuration (${CFG_HOME}/precislide) and state (${STATE_DIR})."
+        else
+            echo "Preserved user config at ${CFG_HOME}/precislide (pass '--purge' to delete it too)."
+        fi
+        echo "System binaries in ${PREFIX} belong to your package manager ($(system_pkg_upgrade_hint))."
+        echo "Remove system package cleanly with: sudo apt remove precislide / sudo dnf remove precislide / sudo pacman -R precislide"
+        return 0
+    fi
+
     rm -f "${BINDIR}/precislide" "${BINDIR}/precislided" "${BINDIR}/precislide-ctl" \
-          "${BINDIR}/precislide-setup" "${BINDIR}/precislide-studio"
+          "${BINDIR}/precislide-setup" "${BINDIR}/precislide-studio" \
+          "${AUTOSTART_DIR}/precislide-daemon.desktop"
     rm -f "${REVERT_DESKTOP}" "${APP_DESKTOP}"
     rm -f "${DATA_HOME}/icons/hicolor/scalable/apps/io.github.sky_ruler.precislide.svg" \
           "${DATA_HOME}/metainfo/io.github.sky_ruler.precislide.metainfo.xml"
@@ -524,17 +590,19 @@ cmd_uninstall() {
         echo "Preserved user config at ${CFG_HOME}/precislide (pass '--purge' to delete it too)."
     fi
 
-    if [[ -f "/etc/udev/rules.d/90-precislide.rules" ]]; then
-        if [[ -w "/etc/udev/rules.d/90-precislide.rules" ]]; then
-            rm -f "/etc/udev/rules.d/90-precislide.rules"
-            if command -v udevadm >/dev/null 2>&1; then
-                udevadm control --reload-rules >/dev/null 2>&1 || true
+    for udev_file in /etc/udev/rules.d/60-precislide.rules /etc/udev/rules.d/90-precislide.rules; do
+        if [[ -f "${udev_file}" ]]; then
+            if [[ -w "${udev_file}" ]]; then
+                rm -f "${udev_file}"
+                if command -v udevadm >/dev/null 2>&1; then
+                    udevadm control --reload-rules >/dev/null 2>&1 || true
+                fi
+            else
+                echo "Note: system udev rule remains at ${udev_file}. Remove with:"
+                echo "  sudo rm -f ${udev_file} && sudo udevadm control --reload-rules"
             fi
-        else
-            echo "Note: system udev rule remains at /etc/udev/rules.d/90-precislide.rules. Remove with:"
-            echo "  sudo rm -f /etc/udev/rules.d/90-precislide.rules && sudo udevadm control --reload-rules"
         fi
-    fi
+    done
 
     notify_user "precislide uninstalled cleanly."
 }

@@ -4,6 +4,6 @@ option('pulse', type: 'feature', value: 'auto', description: 'Enable PulseAudio 
 option('alsa', type: 'feature', value: 'auto', description: 'Enable ALSA mixer fallback backend')
 option('udev', type: 'feature', value: 'auto', description: 'Enable libudev netlink touchpad hotplug')
 option('evdev', type: 'feature', value: 'auto', description: 'Enable libevdev hardware capability helpers')
-option('ddcutil', type: 'feature', value: 'auto', description: 'Enable libddcutil external monitor brightness backend')
-option('udev_rules', type: 'boolean', value: true, description: 'Install /usr/lib/udev/rules.d/90-precislide.rules')
+option('ddcutil', type: 'feature', value: 'auto', description: 'Enable runtime dlopen() libddcutil external monitor brightness backend')
+option('udev_rules', type: 'boolean', value: true, description: 'Install /usr/lib/udev/rules.d/60-precislide.rules')
 option('tests', type: 'boolean', value: true, description: 'Build unit and trace-replay tests')

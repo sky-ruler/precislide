@@ -115,16 +115,49 @@ static PsBrightBackend *get_bright_ext(DaemonState *st) {
     return b;
 }
 
+static int bright_ext_has(DaemonState *st) {
+    if (!st) return 0;
+    pthread_mutex_lock(&st->ext_mu);
+    int ok = (st->bright_ext != NULL && strcmp(st->bright_ext->name, "none") != 0);
+    pthread_mutex_unlock(&st->ext_mu);
+    return ok;
+}
+
+static int bright_ext_fetch(DaemonState *st, double *cur) {
+    if (!st || !cur) return -1;
+    pthread_mutex_lock(&st->ext_mu);
+    int rc = (st->bright_ext && st->bright_ext->fetch)
+             ? st->bright_ext->fetch(st->bright_ext, cur)
+             : -1;
+    pthread_mutex_unlock(&st->ext_mu);
+    return rc;
+}
+
+static int bright_ext_list_monitors(DaemonState *st, PsMonitorEntry *out, int cap) {
+    if (!st || !out || cap <= 0) return 0;
+    pthread_mutex_lock(&st->ext_mu);
+    int n = (st->bright_ext && st->bright_ext->list_monitors)
+            ? st->bright_ext->list_monitors(st->bright_ext, out, cap)
+            : 0;
+    pthread_mutex_unlock(&st->ext_mu);
+    return n;
+}
+
 static void async_worker_cb(void *ctx, int job_type, int value) {
     DaemonState *st = (DaemonState *)ctx;
     if (!st) return;
     if (job_type == WORKER_JOB_INIT_DDC) {
-        PsBrightBackend *next = ps_bright_select_ext(st->cfg);
+        /* Destroy previous singleton context under ext_mu before probing so old == next never clobbers new ctx */
         pthread_mutex_lock(&st->ext_mu);
         PsBrightBackend *old = st->bright_ext;
+        st->bright_ext = NULL;
+        if (old && old->destroy) old->destroy(old);
+        pthread_mutex_unlock(&st->ext_mu);
+
+        PsBrightBackend *next = ps_bright_select_ext(st->cfg);
+        pthread_mutex_lock(&st->ext_mu);
         st->bright_ext = next;
         pthread_mutex_unlock(&st->ext_mu);
-        if (old) old->destroy(old);
         return;
     }
     if (job_type == WORKER_JOB_DDC_BRIGHT) {
@@ -197,8 +230,7 @@ static int slider_begin(DaemonState *st, PsTargetKind target, const char *custom
         max_p = (rule && rule->max_val > 0.0) ? rule->max_val : 100.0;
         cur = ps_scale_from_device(cur, max_p, st->cfg->bright_scale, 1.8);
     } else if (target == PS_TARGET_BRIGHT_EXT) {
-        PsBrightBackend *b = get_bright_ext(st);
-        if (!b || b->fetch(b, &cur) != 0) return -1;
+        if (bright_ext_fetch(st, &cur) != 0) return -1;
     } else if (target == PS_TARGET_KBD_BRIGHT) {
         if (!st->bright_kbd || st->bright_kbd->fetch(st->bright_kbd, &cur) != 0) return -1;
     } else if (target == PS_TARGET_MEDIA_SCRUB) {
@@ -352,7 +384,7 @@ static void slider_apply_delta(DaemonState *st, double norm_d, double dt_sec,
                 }
             }
         }
-    } else if (st->target_kind == PS_TARGET_BRIGHT_EXT && get_bright_ext(st)) {
+    } else if (st->target_kind == PS_TARGET_BRIGHT_EXT && bright_ext_has(st)) {
         if (q_pct != st->last_sent_int) {
             st->last_sent_int = q_pct;
             st->last_sent_raw = (double)q_pct;
@@ -546,9 +578,7 @@ static void build_targets_json(const StreamHandlerCtx *sh, char *buf, size_t cap
         mfirst = 0;
     }
     PsMonitorEntry mons[8];
-    PsBrightBackend *bext = get_bright_ext(st);
-    int mc = (bext && bext->list_monitors)
-             ? bext->list_monitors(bext, mons, 8) : 0;
+    int mc = bright_ext_list_monitors(st, mons, 8);
     for (int i = 0; i < mc && off + 128 < cap; i++) {
         off += (size_t)snprintf(buf + off, cap - off, "%s{\"id\":\"%s\",\"label\":\"",
                                 mfirst ? "" : ",", mons[i].id);
@@ -704,7 +734,14 @@ static int run_doctor(const PrecislideConfig *cfg) {
 
     printf("precislide v%s doctor:\n", PRECISLIDE_VERSION);
     printf("  [input]      touchpads=%d (%s)\n", im.count, tp_ok ? "ok" : "MISSING permissions or device");
-    printf("  [uinput]     /dev/uinput write=%s\n", uinput_ok ? "ok" : "DENIED (install 90-precislide.rules)");
+    printf("  [uinput]     /dev/uinput write=%s\n", uinput_ok ? "ok" : "DENIED (install 60-precislide.rules)");
+    if (cfg->typing_guard_ms > 0) {
+        printf("  [kbd_dwt]    keyboards=%d (%s)\n",
+               im.kbd_count,
+               im.kbd_count > 0 ? "ok" : "inactive (touchpads rootless; DWT requires 'input' group)");
+    } else {
+        printf("  [kbd_dwt]    disabled (typing_guard_ms=0)\n");
+    }
     printf("  [backends]   audio=%s bright=%s osd=%s\n", audio->name, bright->name, osd->name);
     printf("  [peers]      competing_daemons=%d (%s)\n", peer_cnt, peer_cnt > 0 ? peers : "none");
     printf("  [config]     rules=%d errors=%s warnings=%d\n", cfg->gesture_count, vrc == 0 ? "0" : "YES", warns);

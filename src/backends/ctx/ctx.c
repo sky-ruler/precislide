@@ -319,6 +319,18 @@ static int run_sway_i3_watcher(void) {
     return 0;
 }
 
+static int x11_nonfatal_error_handler(void *dpy, void *err) {
+    (void)dpy;
+    (void)err;
+    return 0;
+}
+
+static int x11_io_error_handler(void *dpy) {
+    (void)dpy;
+    pthread_exit(NULL);
+    return 0;
+}
+
 static int run_x11_watcher(void) {
     if (getenv("WAYLAND_DISPLAY") != NULL) return -1;
     const char *disp = getenv("DISPLAY");
@@ -338,6 +350,10 @@ static int run_x11_watcher(void) {
     typedef int (*FnGetWinProp)(void *, unsigned long, unsigned long, long, long,
                                 int, unsigned long, unsigned long *, int *,
                                 unsigned long *, unsigned long *, unsigned char **);
+    typedef int (*FnXErrHandler)(void *, void *);
+    typedef int (*FnXIOErrHandler)(void *);
+    typedef FnXErrHandler (*FnSetXErrHandler)(FnXErrHandler);
+    typedef FnXIOErrHandler (*FnSetXIOErrHandler)(FnXIOErrHandler);
     typedef int (*FnFree)(void *);
 
     FnOpenDisp xopen = NULL;
@@ -349,6 +365,8 @@ static int run_x11_watcher(void) {
     FnPending xpend = NULL;
     FnNextEvent xnext = NULL;
     FnGetWinProp xprop = NULL;
+    FnSetXErrHandler xseterr = NULL;
+    FnSetXIOErrHandler xsetioerr = NULL;
     FnFree xfree = NULL;
 
     void *s;
@@ -361,6 +379,8 @@ static int run_x11_watcher(void) {
     s = dlsym(lib, "XPending"); memcpy(&xpend, &s, sizeof(s));
     s = dlsym(lib, "XNextEvent"); memcpy(&xnext, &s, sizeof(s));
     s = dlsym(lib, "XGetWindowProperty"); memcpy(&xprop, &s, sizeof(s));
+    s = dlsym(lib, "XSetErrorHandler"); memcpy(&xseterr, &s, sizeof(s));
+    s = dlsym(lib, "XSetIOErrorHandler"); memcpy(&xsetioerr, &s, sizeof(s));
     s = dlsym(lib, "XFree"); memcpy(&xfree, &s, sizeof(s));
 
     if (!xopen || !xclose || !xroot || !xfd || !xatom || !xselect || !xpend || !xnext || !xprop || !xfree) {
@@ -373,6 +393,9 @@ static int run_x11_watcher(void) {
         dlclose(lib);
         return -1;
     }
+
+    FnXErrHandler prev_err = xseterr ? xseterr(x11_nonfatal_error_handler) : NULL;
+    FnXIOErrHandler prev_io = xsetioerr ? xsetioerr(x11_io_error_handler) : NULL;
 
     unsigned long root = xroot(dpy);
     unsigned long atom_active = xatom(dpy, "_NET_ACTIVE_WINDOW", 0);
@@ -399,11 +422,24 @@ static int run_x11_watcher(void) {
                     unsigned long t2 = 0, ni2 = 0, ba2 = 0;
                     int f2 = 0;
                     if (xprop(dpy, win, atom_pid, 0, 1, 0, 0, &t2, &f2, &ni2, &ba2, &pd) == 0 && pd) {
-                        if (ni2 > 0) pid = *(int *)pd;
+                        if (ni2 > 0 && f2 == 32) {
+                            unsigned long lpid = 0;
+                            memcpy(&lpid, pd, sizeof(lpid));
+                            pid = (int)lpid;
+                        }
                         xfree(pd);
                     }
                     if (xprop(dpy, win, atom_class, 0, 64, 0, 0, &t2, &f2, &ni2, &ba2, &pd) == 0 && pd) {
-                        snprintf(app, sizeof(app), "%s", (char *)pd);
+                        if (f2 == 8 && ni2 > 0) {
+                            const char *raw = (const char *)pd;
+                            size_t first_len = strnlen(raw, (size_t)ni2);
+                            if (first_len + 1 < (size_t)ni2 && raw[first_len + 1] != '\0') {
+                                snprintf(app, sizeof(app), "%.*s",
+                                         (int)((size_t)ni2 - (first_len + 1)), raw + first_len + 1);
+                            } else {
+                                snprintf(app, sizeof(app), "%.*s", (int)first_len, raw);
+                            }
+                        }
                         xfree(pd);
                     }
                     if (xprop(dpy, win, atom_name, 0, 64, 0, 0, &t2, &f2, &ni2, &ba2, &pd) == 0 && pd) {
@@ -428,6 +464,8 @@ static int run_x11_watcher(void) {
         while (xpend(dpy) > 0) xnext(dpy, evbuf);
     }
 
+    if (xseterr) xseterr(prev_err);
+    if (xsetioerr) xsetioerr(prev_io);
     xclose(dpy);
     dlclose(lib);
     return 0;

@@ -21,9 +21,11 @@ jobs:
       - name: Install dev dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libdbus-1-dev libpipewire-0.3-dev libpulse-dev libasound2-dev libudev-dev libevdev-dev libddcutil-dev pkg-config
-      - name: Build strict C11 (full backends)
-        run: make CC=${{ matrix.cc }} CFLAGS="${{ env.STRICT_CFLAGS }}"
+          sudo apt-get install -y libdbus-1-dev libpipewire-0.3-dev libpulse-dev libasound2-dev libudev-dev libevdev-dev pkg-config
+      - name: Build strict C11 (full backends, runtime dlopen DDC)
+        run: |
+          make CC=${{ matrix.cc }} CFLAGS="${{ env.STRICT_CFLAGS }}"
+          ! readelf -d build/precislided | grep -q libddcutil
       - name: Run unit tests & hot-loop latency benchmark
         run: |
           make CC=${{ matrix.cc }} CFLAGS="${{ env.STRICT_CFLAGS }}" test
@@ -43,11 +45,35 @@ jobs:
       - name: Install dev dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libdbus-1-dev libpipewire-0.3-dev libpulse-dev libasound2-dev libudev-dev libevdev-dev libddcutil-dev pkg-config
-      - name: Build & test with AddressSanitizer + UndefinedBehaviorSanitizer
+          sudo apt-get install -y libdbus-1-dev libpipewire-0.3-dev libpulse-dev libasound2-dev libudev-dev libevdev-dev pkg-config
+      - name: Build & test with AddressSanitizer + UndefinedBehaviorSanitizer + LSan
         run: |
           make CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -Wall -Wextra -Wpedantic -Wshadow -Werror -std=c11 -D_POSIX_C_SOURCE=200809L" LDFLAGS="-fsanitize=address,undefined"
           make CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -Wall -Wextra -Wpedantic -Wshadow -Werror -std=c11 -D_POSIX_C_SOURCE=200809L" LDFLAGS="-fsanitize=address,undefined" test
+          bash -c '
+            set -e
+            D=$(mktemp -d)
+            trap "rm -rf $D" EXIT
+            cat > "$D/cfg.toml" <<EOF
+mode = "standalone"
+device = "/dev/null"
+socket_path = "$D/ps.sock"
+lock_path = "$D/ps.lock"
+[backends]
+audio = "none"
+bright = "none"
+osd = "none"
+EOF
+            ./build/precislided -c "$D/cfg.toml" >/dev/null 2>&1 &
+            PID=$!
+            sleep 0.3
+            kill -HUP $PID
+            sleep 0.3
+            kill -HUP $PID
+            sleep 0.3
+            kill -TERM $PID
+            wait $PID
+          '
 
   build-minimal-zero-deps:
     runs-on: ubuntu-latest
@@ -58,19 +84,69 @@ jobs:
           make WITH_DBUS=0 WITH_PIPEWIRE=0 WITH_PULSE=0 WITH_ALSA=0 WITH_UDEV=0 WITH_EVDEV=0 WITH_DDCUTIL=0 CFLAGS="${{ env.STRICT_CFLAGS }}"
           make WITH_DBUS=0 WITH_PIPEWIRE=0 WITH_PULSE=0 WITH_ALSA=0 WITH_UDEV=0 WITH_EVDEV=0 WITH_DDCUTIL=0 CFLAGS="${{ env.STRICT_CFLAGS }}" test
 
+  build-studio-rust-slint:
+    runs-on: ubuntu-latest
+    container:
+      image: ubuntu:22.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Linux GPU/Wayland/C dev libs (glibc 2.35 baseline)
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y curl ca-certificates git build-essential pkg-config dpkg-dev binutils libdbus-1-dev libpipewire-0.3-dev libpulse-dev libasound2-dev libudev-dev libevdev-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libfontconfig1-dev libfreetype6-dev libgl-dev libegl-dev libx11-dev libxcb-shape0-dev libxcb-xfixes0-dev
+      - name: Install Rust toolchain cleanly
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Cache Rust Studio dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: studio
+      - name: Format, Clippy, Test, Release Build & GLIBC <= 2.35 Check
+        env:
+          RUSTFLAGS: "-D warnings"
+        run: |
+          cargo fmt --manifest-path studio/Cargo.toml --check
+          cargo clippy --manifest-path studio/Cargo.toml --all-targets -- -D warnings
+          cargo test --manifest-path studio/Cargo.toml
+          make all studio
+          bash scripts/package-deb.sh
+          for bin in build/precislided build/precislide-ctl studio/target/release/precislide-studio; do
+            if nm -D "$bin" | grep -E 'GLIBC_2\.(3[6-9]|4[0-9]|99)'; then
+              echo "ERROR: $bin requires GLIBC > 2.35!"
+              exit 1
+            fi
+          done
+          dpkg-deb --fsys-tarfile dist/*.deb | tar -tvf - | head -n 5
+          dpkg-deb --fsys-tarfile dist/*.deb | tar -tvf - | head -n 1 | grep -q '^drwxr-xr-x '
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ci-deb-package
+          path: dist/*.deb
+
   lint-and-packaging-gates:
+    needs: build-studio-rust-slint
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Install linters, meson, and packaging tools
+      - uses: actions/download-artifact@v6
+        with:
+          name: ci-deb-package
+          path: dist
+      - name: Install linters & meson
         run: |
           sudo apt-get update
-          sudo apt-get install -y shellcheck desktop-file-utils appstream meson ninja-build dpkg-dev pkg-config libdbus-1-dev libpipewire-0.3-dev libpulse-dev libasound2-dev libudev-dev libevdev-dev libddcutil-dev
-      - name: Lint shell scripts, Desktop Entry, and AppStream metadata
+          sudo apt-get install -y shellcheck desktop-file-utils appstream meson ninja-build lintian pkg-config libdbus-1-dev libpipewire-0.3-dev libpulse-dev libasound2-dev libudev-dev libevdev-dev
+      - name: Lint shell scripts, Desktop Entry, AppStream, and .deb (lintian)
         run: |
           shellcheck -S warning scripts/*.sh tests/test_everyday_user.sh
           desktop-file-validate packaging/xdg/precislide-studio.desktop
           appstreamcli validate --no-net --strict packaging/xdg/io.github.sky_ruler.precislide.metainfo.xml
+          lintian --no-tag-display-limit dist/*.deb
+          dpkg-deb --info dist/*.deb
+          dpkg-deb --contents dist/*.deb
       - name: Verify Meson build, install staging, and tests
         run: |
           meson setup build-meson
@@ -78,11 +154,35 @@ jobs:
           meson test -C build-meson --print-errorlogs
           DESTDIR=/tmp/ps-meson-stage meson install -C build-meson
           test -f /tmp/ps-meson-stage/usr/local/share/icons/hicolor/scalable/apps/io.github.sky_ruler.precislide.svg
-      - name: Build & inspect Debian package (.deb)
+          test -f /tmp/ps-meson-stage/usr/local/lib/udev/rules.d/60-precislide.rules
+
+  ubuntu-deb-install-matrix:
+    needs: build-studio-rust-slint
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [ "ubuntu:22.04", "ubuntu:24.04", "ubuntu:26.04" ]
+    container:
+      image: ${{ matrix.image }}
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: ci-deb-package
+          path: dist
+      - name: Install .deb via apt & verify runtime links (${{ matrix.image }})
+        env:
+          DEBIAN_FRONTEND: noninteractive
         run: |
-          bash scripts/package-deb.sh
-          dpkg-deb --info dist/*.deb
-          dpkg-deb --contents dist/*.deb
+          apt-get update
+          apt-get install -y ./dist/*.deb
+          ! ldd /usr/bin/precislided /usr/bin/precislide-studio | grep -F "not found"
+          /usr/bin/precislided --version
+          /usr/bin/precislided --validate -c /usr/share/precislide/config.toml.example
+          /usr/bin/precislided --probe -c /usr/share/precislide/config.toml.example || true
+          /usr/bin/precislide-setup update --check
+          test -f /usr/lib/udev/rules.d/60-precislide.rules
+          ! test -e /usr/lib/udev/rules.d/90-precislide.rules
 
   distro-containers:
     runs-on: ubuntu-latest
@@ -92,10 +192,10 @@ jobs:
         include:
           - distro: arch
             image: mirror.gcr.io/library/archlinux:latest
-            install: pacman -Syu --noconfirm gcc make pkgconf dbus pipewire libpulse alsa-lib systemd-libs libevdev ddcutil
+            install: pacman -Syu --noconfirm gcc make pkgconf dbus pipewire libpulse alsa-lib systemd-libs libevdev
           - distro: fedora
             image: quay.io/fedora/fedora:latest
-            install: dnf install -y gcc make pkgconf-pkg-config dbus-devel pipewire-devel pulseaudio-libs-devel alsa-lib-devel systemd-devel libevdev-devel libddcutil-devel rpm-build
+            install: dnf install -y gcc make pkgconf-pkg-config dbus-devel pipewire-devel pulseaudio-libs-devel alsa-lib-devel systemd-devel libevdev-devel rpm-build
           - distro: alpine-musl
             image: mirror.gcr.io/library/alpine:latest
             install: apk add --no-cache gcc musl-dev make pkgconf linux-headers dbus-dev pipewire-dev pulseaudio-dev alsa-lib-dev eudev-dev libevdev-dev
@@ -114,28 +214,3 @@ jobs:
         run: |
           bash scripts/package-rpm.sh
           rpm -qlp dist/*.rpm
-
-  build-studio-rust-slint:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - name: Install Rust toolchain cleanly
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-      - name: Cache Rust Studio dependencies
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: studio
-      - name: Install Linux GPU/Wayland dev libs
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwayland-dev libxkbcommon-dev libfontconfig1-dev libfreetype6-dev libgl-dev libegl-dev libx11-dev libxcb-shape0-dev libxcb-xfixes0-dev pkg-config
-      - name: Format, Clippy, Test & Release Build (Slint 1.19)
-        env:
-          RUSTFLAGS: "-D warnings"
-        run: |
-          cargo fmt --manifest-path studio/Cargo.toml --check
-          cargo clippy --manifest-path studio/Cargo.toml --all-targets -- -D warnings
-          cargo test --manifest-path studio/Cargo.toml
-          cargo build --manifest-path studio/Cargo.toml --release

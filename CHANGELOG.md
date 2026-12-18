@@ -7,8 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Planned (`v0.9+` / `v1.0`)
+### Planned (`v1.0`)
 - Tagged `v1.0.0` stable release once multi-distro packaging & fuzz corpus stabilize across releases
+
+## [0.9.0] - 2026-12-18
+
+### Fixed & Improved (Ubuntu / Multi-Distro Production Hardening)
+- **Rootless `udev` Priority (`packaging/udev/60-precislide.rules`)**: Renamed `90-precislide.rules` -> `60-precislide.rules` so `TAG+="uaccess"` executes *before* systemd's `73-seat-late.rules`, added `OPTIONS+="static_node=uinput"`, changed `backlight`/`leds` rules to `ACTION=="add|change"`, and enhanced `precislide doctor` with explicit `[kbd_dwt]` reporting.
+- **Zero-Link `libddcutil` (`src/backends/bright/bright_ddc.c`)**: Refactored external monitor brightness into runtime `dlopen()` (`libddcutil.so.5`, `.so.4`, `.so.3`) with `"DDIN"` ABI marker validation — zero hard `NEEDED libddcutil.so.*` dependency and zero `libddcutil-dev` compile requirement.
+- **Portable `glibc 2.35` Release Baseline & Hardened `.deb`/`.rpm` (`.github/workflows/`, `scripts/package-*.sh`)**: Moved Ubuntu `.deb` & `precislide-studio` release builds onto `ubuntu:22.04`, fixed `0700 -> 0755` `.deb` root staging directory permissions, stripped ELFs, gzipped manpages, installed Debian copyright + `DEBIAN/conffiles` + `prerm`/`postrm` + targeted `udevadm trigger`, moved `libddcutil` to `Suggests:`, bundled `precislide-studio` into Fedora `.rpm`, and added `lintian`, GLIBC `<= 2.35`, and multi-Ubuntu (`22.04` / `24.04` / `26.04`) `.deb` install gates in CI.
+- **GNOME 49/50+ `Mutter.DisplayConfig` Brightness (`src/backends/bright/bright_gnome.c`)**: Added `org.gnome.Mutter.DisplayConfig` (`Backlight` `(uaa{sv})` + `SetBacklight`) alongside legacy `gsd-power` for GNOME 42–50+, verified in `tests/test_osd_dbus.c`.
+- **Reload UAF / Singleton Clobber Fix (`src/daemon/main.c`)**: Fixed `WORKER_JOB_INIT_DDC` destroying `st->bright_ext` *before* probing the next external monitor instance under `ext_mu`.
+- **Studio Resilience & System Package Mode (`studio/`, `scripts/precislide-setup.sh`)**: Added automatic software renderer fallback (`SLINT_BACKEND=winit-software`) + `set_xdg_app_id("precislide-studio")`, `/usr/bin` `.deb`/`.rpm` package-owner awareness in `precislide-setup`, `restart` on active upgrades, `"GNOME Safe"` preset + 3-finger overlap hint, hardened `ctx.c` X11 error handlers / `WM_CLASS` / 64-bit `_NET_WM_PID`, and `precislide-daemon.desktop` XDG autostart fallback (`autostart-ensure`).
 
 ## [0.8.0] - 2026-12-18
 

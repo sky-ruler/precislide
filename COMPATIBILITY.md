@@ -20,9 +20,9 @@ Legend:
 | Small vs Large Trackpads (resolution normalization) | Read `input_absinfo.resolution` (`units/mm`); fallback to `[min..max]` span | **Implemented (v0.2)** |
 
 **Permissions**:
-- Read-only passive access to `/dev/input/event*` via:
-  - Membership in `input` group (standard across Arch/CachyOS, Debian/Ubuntu, Fedora, Void, Alpine), **or**
-  - Provided `udev` tag (`TAG+="uaccess"`) in `packaging/udev/90-precislide.rules` for active local seat access without manual group edits (`sudo make install-udev`).
+- Read-only passive access to `/dev/input/event*` (`ID_INPUT_TOUCHPAD=1`) and `/dev/uinput` (`OPTIONS+="static_node=uinput"`) via:
+  - Provided `udev` priority-`60` rule (`packaging/udev/60-precislide.rules`, running before systemd `73-seat-late.rules`) granting active local seat ACLs (`TAG+="uaccess"`) without adding your user to the broad `input` group (`sudo make install-udev`).
+  - Optional keyboard DWT (`[kbd_dwt]`): passive keyboard keystroke monitoring stays restricted by kernel policy; if keyboard DWT suppression during rapid typing is desired, add your user to `input` (touchpads work 100% rootlessly either way).
 
 ---
 
@@ -43,10 +43,10 @@ Ordered auto-probe ensures instant zero-root adjustment everywhere:
 | Priority | Backend | Target Systems | Mechanism | Status |
 | --- | --- | --- | --- | --- |
 | 1 | **KDE PowerDevil** | KDE Plasma 5 & 6 (Wayland & X11) | Session D-Bus `org.kde.Solid.PowerManagement` | **Implemented (v0.1)** |
-| 2 | **GNOME Settings Daemon** | GNOME Shell (Wayland & X11), Budgie | Session D-Bus `org.gnome.SettingsDaemon.Power.Screen` | **Implemented (v0.2)** |
+| 2 | **GNOME DisplayConfig / SettingsDaemon** | GNOME 49/50+ (`Mutter.DisplayConfig`) & GNOME 42–46 (`gsd-power`), Budgie | Session D-Bus `org.gnome.Mutter.DisplayConfig` (`Backlight` / `SetBacklight`) & fallback `org.gnome.SettingsDaemon.Power.Screen` | **Implemented (v0.2 / v0.9)** |
 | 3 | **`systemd-logind`** | Hyprland, Sway, Niri, River, Wayfire, COSMIC, XFCE, LXQt, i3 (any systemd distro, zero `video` group needed) | System D-Bus `org.freedesktop.login1.Session.SetBrightness` | **Implemented (v0.2)** |
 | 4 | **Direct `sysfs`** | OpenRC / `runit` / `dinit` / Artix / Void / Alpine / Gentoo (non-systemd) | Direct persistent fd / write to `/sys/class/backlight/*/brightness` + `udev` `video` rule | **Implemented (v0.2)** |
-| 5 | **External Monitors (DDC/CI)** | Desktop monitors & docked laptops | `libddcutil` async worker thread (`bright_ext`) | **Implemented (v0.4+)** |
+| 5 | **External Monitors (DDC/CI)** | Desktop monitors & docked laptops | Runtime `dlopen()` (`libddcutil.so.5/.4/.3`) async worker thread (`bright_ext`, optional runtime dep) | **Implemented (v0.4 / v0.9)** |
 | 6 | **Keyboard Backlight** | Laptop keyboard LEDs (`kbd_bright`) | `UPower.KbdBacklight` D-Bus + `/sys/class/leds/*::kbd_backlight` | **Implemented (v0.4+)** |
 
 ---
@@ -72,8 +72,10 @@ Ordered auto-probe ensures instant zero-root adjustment everywhere:
 | --- | --- | --- |
 | **KDE Plasma 6 Wayland** | `InputActions` preset + KWin D-Bus Scripting window focus + `standalone`/`hybrid`/`ipc_only` | **Implemented** |
 | **Hyprland / Sway / Niri** | Native socket/IPC focus watchers + built-in standalone `1F`–`5F` & `uinput` + presets | **Implemented** |
-| **GNOME (Wayland / X11)** | GNOME Shell D-Bus focus watcher + standalone `uinput` + presets | **Implemented** |
-| **X11 Desktops (XFCE, i3, bspwm, Cinnamon, MATE)** | Native X11/`_NET_WM` focus & `standalone` `uinput` + `libinput-gestures`/`fusuma` presets | **Implemented** |
+| **GNOME (Wayland / X11)** | GNOME `Mutter.DisplayConfig` + `ShowOSD`, `GNOME Safe` preset (avoids native 3F overlap), plus optional `Focused Window D-Bus` extension for per-app rules | **Implemented** |
+| **X11 / Non-`graphical-session` Desktops (XFCE, i3, LXQt, Cinnamon, MATE)** | Hardened `libX11` `_NET_ACTIVE_WINDOW` / `WM_CLASS` focus watcher + `precislide-daemon.desktop` XDG autostart fallback (`autostart-ensure`) | **Implemented** |
+
+*(Note: Wayland compositors without a native focus IPC protocol — e.g. River, Labwc, Wayfire, COSMIC — run all gestures/sliders cleanly but omit per-app `when.app` matching until `ext_foreign_toplevel_list` / `zwlr_foreign_toplevel_manager_v1` support lands.)*
 
 ---
 

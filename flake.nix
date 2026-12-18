@@ -16,7 +16,7 @@
         in {
           precislide = pkgs.stdenv.mkDerivation {
             pname = "precislide";
-            version = "0.8.0";
+            version = "0.9.0";
             src = ./.;
 
             nativeBuildInputs = [ pkgs.pkg-config ];
@@ -27,7 +27,6 @@
               pkgs.alsa-lib
               pkgs.systemdLibs
               pkgs.libevdev
-              pkgs.ddcutil
             ];
 
             makeFlags = [ "PREFIX=$(out)" ];

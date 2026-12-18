@@ -5,7 +5,7 @@ This preset pairs **Windows 11 + macOS hybrid 3-finger navigation** with **4-fin
 ## Requirements
 
 - KDE Plasma 6 Wayland (`kwin_gestures` / `inputactions-kwin` >= `0.9.2`)
-- Passive `evdev` read permission (`packaging/udev/90-precislide.rules` or `input` group membership)
+- Passive `evdev` read permission (`packaging/udev/60-precislide.rules` or `input` group membership)
 - `dbus-1` and `libpulse` (`pipewire-pulse` or PulseAudio)
 
 ## Install Steps

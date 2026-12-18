@@ -114,16 +114,22 @@ log "Running safe baseline snapshot + install via precislide-setup..."
 NEED_UDEV=0
 for ev in /dev/input/event*; do
     [[ -e "$ev" ]] || continue
-    if [[ ! -r "$ev" ]] && [[ -f "${ROOT}/packaging/udev/90-precislide.rules" ]]; then
+    if [[ ! -r "$ev" ]] && [[ -f "${ROOT}/packaging/udev/60-precislide.rules" ]]; then
         NEED_UDEV=1
     fi
 done
 
-if [[ ! -f "/etc/udev/rules.d/90-precislide.rules" ]]; then
-    if [[ "${NEED_UDEV}" == "1" ]] || [[ ! -w "/dev/uinput" ]]; then
-        warn "Touchpad/uinput udev permissions rule is not installed yet (/etc/udev/rules.d/90-precislide.rules)."
+if [[ ! -f "/etc/udev/rules.d/60-precislide.rules" ]] &&
+   [[ ! -f "/usr/lib/udev/rules.d/60-precislide.rules" ]] &&
+   [[ ! -f "/lib/udev/rules.d/60-precislide.rules" ]]; then
+    if [[ -f "/etc/udev/rules.d/90-precislide.rules" ]]; then
+        warn "Legacy udev rule /etc/udev/rules.d/90-precislide.rules runs AFTER systemd's 73-seat-late.rules."
+        warn "Upgrade to priority 60 so seat ACLs apply cleanly without joining 'input':"
+        warn "  sudo rm -f /etc/udev/rules.d/90-precislide.rules && sudo install -Dm644 ${ROOT}/packaging/udev/60-precislide.rules /etc/udev/rules.d/60-precislide.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=input --action=change && sudo udevadm trigger --subsystem-match=misc --action=change"
+    elif [[ "${NEED_UDEV}" == "1" ]] || [[ ! -w "/dev/uinput" ]]; then
+        warn "Touchpad/uinput udev permissions rule is not installed yet (/etc/udev/rules.d/60-precislide.rules)."
         warn "Run once to enable rootless touchpad & shortcut synthesis across reboots:"
-        warn "  sudo install -Dm644 ${ROOT}/packaging/udev/90-precislide.rules /etc/udev/rules.d/90-precislide.rules && sudo udevadm control --reload-rules && sudo udevadm trigger"
+        warn "  sudo install -Dm644 ${ROOT}/packaging/udev/60-precislide.rules /etc/udev/rules.d/60-precislide.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=input --action=change && sudo udevadm trigger --subsystem-match=misc --action=change"
     fi
 fi
 

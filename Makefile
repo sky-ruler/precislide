@@ -8,6 +8,7 @@ BINDIR := $(PREFIX)/bin
 DATADIR := $(PREFIX)/share/precislide
 MANDIR ?= $(PREFIX)/share/man
 SYSTEMD_USER_DIR ?= $(PREFIX)/lib/systemd/user
+AUTOSTART_DIR ?= $(if $(filter /usr,$(PREFIX)),/etc/xdg/autostart,$(if $(XDG_CONFIG_HOME),$(XDG_CONFIG_HOME)/autostart,$(HOME)/.config/autostart))
 UDEV_RULES_DIR ?= /etc/udev/rules.d
 
 WITH_DBUS     ?= $(shell $(PKG_CONFIG) --exists dbus-1 && echo 1 || echo 0)
@@ -16,7 +17,7 @@ WITH_PULSE    ?= $(shell $(PKG_CONFIG) --exists libpulse && echo 1 || echo 0)
 WITH_ALSA     ?= $(shell $(PKG_CONFIG) --exists alsa && echo 1 || echo 0)
 WITH_UDEV     ?= $(shell $(PKG_CONFIG) --exists libudev && echo 1 || echo 0)
 WITH_EVDEV    ?= $(shell $(PKG_CONFIG) --exists libevdev && echo 1 || echo 0)
-WITH_DDCUTIL  ?= $(shell $(PKG_CONFIG) --exists ddcutil && echo 1 || echo 0)
+WITH_DDCUTIL  ?= 1
 
 BACKEND_CFLAGS :=
 BACKEND_LIBS := -lm -pthread
@@ -52,8 +53,7 @@ ifeq ($(WITH_EVDEV),1)
 endif
 
 ifeq ($(WITH_DDCUTIL),1)
-  BACKEND_CFLAGS += -DPRECISLIDE_HAVE_DDCUTIL=1 $(shell $(PKG_CONFIG) --cflags ddcutil)
-  BACKEND_LIBS   += $(shell $(PKG_CONFIG) --libs ddcutil)
+  BACKEND_CFLAGS += -DPRECISLIDE_HAVE_DDCUTIL=1
 endif
 
 BUILD_DIR := build
@@ -156,7 +156,7 @@ $(BUILD_DIR)/test_replay: tests/test_replay.c src/input/evdev_input.c src/gestur
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(LDFLAGS) $^ -o $@ -lm
 
-$(BUILD_DIR)/test_osd_dbus: tests/test_osd_dbus.c src/backends/osd/osd_swayosd.c src/backends/dbus_common.c src/core/log.c
+$(BUILD_DIR)/test_osd_dbus: tests/test_osd_dbus.c src/backends/osd/osd_swayosd.c src/backends/bright/bright_gnome.c src/backends/dbus_common.c src/core/log.c
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(DBUS_TEST_CFLAGS) $(LDFLAGS) $^ -o $@ -lm $(DBUS_TEST_LIBS)
 
@@ -212,7 +212,7 @@ install-studio: studio
 install-all: install install-studio
 
 install: all
-	install -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(DATADIR) $(DESTDIR)$(SYSTEMD_USER_DIR)
+	install -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(DATADIR) $(DESTDIR)$(SYSTEMD_USER_DIR) $(DESTDIR)$(AUTOSTART_DIR)
 	install -d $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps $(DESTDIR)$(PREFIX)/share/metainfo
 	install -d $(DESTDIR)$(MANDIR)/man1 $(DESTDIR)$(MANDIR)/man5 $(DESTDIR)$(MANDIR)/man8
 	install -d $(DESTDIR)$(PREFIX)/share/bash-completion/completions $(DESTDIR)$(PREFIX)/share/zsh/site-functions $(DESTDIR)$(PREFIX)/share/fish/vendor_completions.d
@@ -231,14 +231,17 @@ install: all
 	install -m 0644 packaging/completions/precislide.fish $(DESTDIR)$(PREFIX)/share/fish/vendor_completions.d/precislide.fish
 	sed 's|@BINDIR@|$(BINDIR)|g' packaging/systemd/precislided.service > $(BUILD_DIR)/precislided.service
 	install -m 0644 $(BUILD_DIR)/precislided.service $(DESTDIR)$(SYSTEMD_USER_DIR)/precislided.service
+	sed 's|@BINDIR@|$(BINDIR)|g' packaging/xdg/precislide-daemon.desktop > $(BUILD_DIR)/precislide-daemon.desktop
+	install -m 0644 $(BUILD_DIR)/precislide-daemon.desktop $(DESTDIR)$(AUTOSTART_DIR)/precislide-daemon.desktop
 
 install-udev:
 	install -d $(DESTDIR)$(UDEV_RULES_DIR)
-	install -m 0644 packaging/udev/90-precislide.rules $(DESTDIR)$(UDEV_RULES_DIR)/90-precislide.rules
+	rm -f $(DESTDIR)$(UDEV_RULES_DIR)/90-precislide.rules
+	install -m 0644 packaging/udev/60-precislide.rules $(DESTDIR)$(UDEV_RULES_DIR)/60-precislide.rules
 
 uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/precislide $(DESTDIR)$(BINDIR)/precislided $(DESTDIR)$(BINDIR)/precislide-ctl $(DESTDIR)$(BINDIR)/precislide-setup $(DESTDIR)$(BINDIR)/precislide-studio
-	rm -f $(DESTDIR)$(SYSTEMD_USER_DIR)/precislided.service
+	rm -f $(DESTDIR)$(SYSTEMD_USER_DIR)/precislided.service $(DESTDIR)$(AUTOSTART_DIR)/precislide-daemon.desktop
 	rm -f $(DESTDIR)$(PREFIX)/share/applications/precislide-studio.desktop
 	rm -f $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/io.github.sky_ruler.precislide.svg
 	rm -f $(DESTDIR)$(PREFIX)/share/metainfo/io.github.sky_ruler.precislide.metainfo.xml

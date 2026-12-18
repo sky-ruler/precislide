@@ -66,4 +66,5 @@
 - [x] **Alpine `APKBUILD`, Arch `.SRCINFO`, and Nix `flake.nix` (`v0.7.0`)**
 - [x] **`SwayOSD` compositor D-Bus backend & Studio OSD selector (`v0.8.0`)**
 - [x] **`libFuzzer` CI + OSS-Fuzz-ready targets for `config`, `evdev` & `ipc` (`v0.8.0`)**
+- [x] **Multi-distro runtime hardening, `dlopen` `libddcutil`, `glibc 2.35` baseline, `Mutter.DisplayConfig`, and `lintian` + multi-Ubuntu CI (`v0.9.0`)**
 - [ ] **Tagged `v1.0.0` stable release**

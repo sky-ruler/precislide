@@ -11,6 +11,8 @@ use ipc_client::{spawn_ipc_worker, DaemonEvent, StudioCmd};
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
 use std::env;
+#[cfg(unix)]
+use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
 use std::rc::Rc;
@@ -185,6 +187,7 @@ fn sync_globals_to_ui(ui: &PrecislideStudio, cfg: &StudioConfig, live_vel: f64) 
     ui.set_ignore_when_locked(cfg.ignore_when_locked);
     ui.set_engine_mode(cfg.mode.clone().into());
     ui.set_osd_backend_pref(cfg.osd_backend_pref.clone().into());
+    ui.set_gnome_overlap_warning(config_mgr::has_gnome_3f_overlap(cfg));
 
     ui.set_curve_shape(cfg.curve.shape.clone().into());
     ui.set_v_low(cfg.curve.v_low as f32);
@@ -260,6 +263,7 @@ fn sync_gestures_to_ui(ui: &PrecislideStudio, cfg: &StudioConfig) {
     } else if let Some(first) = first_orig {
         sync_selected_rule_fields(ui, cfg, first);
     }
+    ui.set_gnome_overlap_warning(config_mgr::has_gnome_3f_overlap(cfg));
 }
 
 fn has_active_snapshot() -> bool {
@@ -319,8 +323,45 @@ fn spawn_update_check(ui_weak: slint::Weak<PrecislideStudio>) {
     });
 }
 
+fn has_graphical_display() -> bool {
+    env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
+        || env::var_os("WAYLAND_SOCKET").is_some_and(|v| !v.is_empty())
+        || env::var_os("DISPLAY").is_some_and(|v| !v.is_empty())
+}
+
+fn can_fallback_to_software() -> bool {
+    has_graphical_display()
+        && env::var_os("SLINT_BACKEND").is_none()
+        && env::var_os("PRECISLIDE_SW_FALLBACK_DONE").is_none()
+}
+
+fn try_reexec_software(err: &slint::PlatformError) -> ! {
+    eprintln!(
+        "precislide-studio: hardware OpenGL initialization failed ({}); restarting with software renderer...",
+        err
+    );
+    #[cfg(unix)]
+    if let Ok(exe) = env::current_exe() {
+        let exec_err = Command::new(exe)
+            .args(env::args_os().skip(1))
+            .env("SLINT_BACKEND", "winit-software")
+            .env("PRECISLIDE_SW_FALLBACK_DONE", "1")
+            .exec();
+        eprintln!(
+            "precislide-studio: software fallback exec failed: {}",
+            exec_err
+        );
+    }
+    std::process::exit(1);
+}
+
 fn main() -> Result<(), slint::PlatformError> {
-    let ui = PrecislideStudio::new()?;
+    let ui = match PrecislideStudio::new() {
+        Ok(ui) => ui,
+        Err(err) if can_fallback_to_software() => try_reexec_software(&err),
+        Err(err) => return Err(err),
+    };
+    let _ = slint::set_xdg_app_id("precislide-studio");
     let (initial_cfg, initial_raw) = load_config();
     let state = Rc::new(RefCell::new(StudioState {
         cfg: initial_cfg,
@@ -776,10 +817,16 @@ fn main() -> Result<(), slint::PlatformError> {
                                 Ok(o) if o.status.success() => {
                                     "Updated cleanly! Reopen Studio to refresh binary.".into()
                                 }
-                                Ok(o) => format!(
-                                    "Update failed: {}",
-                                    String::from_utf8_lossy(&o.stderr).trim()
-                                ),
+                                Ok(o) => {
+                                    let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
+                                    let out = String::from_utf8_lossy(&o.stdout).trim().to_string();
+                                    let msg = if !err.is_empty() { err } else { out };
+                                    if msg.is_empty() {
+                                        "Update unavailable or failed".into()
+                                    } else {
+                                        msg
+                                    }
+                                }
                                 Err(e) => format!("Update error: {}", e),
                             }
                         } else {
@@ -835,18 +882,32 @@ fn main() -> Result<(), slint::PlatformError> {
                                 Ok(o) if o.status.success() => {
                                     "precislided engine activated!".into()
                                 }
-                                _ => {
-                                    let _ = Command::new("systemctl")
-                                        .args(["--user", "restart", "precislided.service"])
+                                Ok(o) => {
+                                    let st = Command::new("systemctl")
+                                        .args(["--user", "enable", "--now", "precislided.service"])
                                         .status();
-                                    "Started precislided systemd user service".into()
+                                    if st.map(|s| s.success()).unwrap_or(false) {
+                                        "Started precislided systemd user service".into()
+                                    } else {
+                                        let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
+                                        if err.is_empty() {
+                                            "Could not start precislided automatically; check 'precislide doctor'".into()
+                                        } else {
+                                            format!("Engine start note: {}", err)
+                                        }
+                                    }
                                 }
+                                Err(e) => format!("Engine start error: {}", e),
                             }
                         } else {
-                            let _ = Command::new("systemctl")
+                            let st = Command::new("systemctl")
                                 .args(["--user", "enable", "--now", "precislided.service"])
                                 .status();
-                            "Started precislided systemd user service".into()
+                            if st.map(|s| s.success()).unwrap_or(false) {
+                                "Started precislided systemd user service".into()
+                            } else {
+                                "Enable precislided.service manually cleanly (see 'precislide --help')".into()
+                            }
                         }
                     }
                 };
@@ -1042,7 +1103,13 @@ fn main() -> Result<(), slint::PlatformError> {
         );
     }
 
-    ui.run()
+    if let Err(err) = ui.run() {
+        if can_fallback_to_software() {
+            try_reexec_software(&err);
+        }
+        return Err(err);
+    }
+    Ok(())
 }
 
 #[cfg(test)]

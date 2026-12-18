@@ -1,12 +1,12 @@
 # Maintainer: sky-ruler <skyruler3281@gmail.com>
 pkgname=precislide
-pkgver=0.8.0
+pkgver=0.9.0
 pkgrel=1
 pkgdesc="Universal Linux multi-finger touchpad gestures, continuous hardware sliders, and configuration studio"
 arch=('x86_64' 'aarch64')
 url="https://github.com/sky-ruler/precislide"
 license=('MIT')
-depends=('glibc' 'dbus' 'pipewire' 'libpulse' 'alsa-lib' 'systemd-libs' 'libevdev' 'ddcutil' 'libxkbcommon' 'fontconfig' 'freetype2' 'libglvnd')
+depends=('glibc' 'dbus' 'pipewire' 'libpulse' 'alsa-lib' 'systemd-libs' 'libevdev' 'libxkbcommon' 'fontconfig' 'freetype2' 'libglvnd')
 makedepends=('gcc' 'make' 'pkgconf' 'cargo' 'wayland' 'mesa')
 optdepends=('ddcutil: external monitor brightness control' 'pipewire: per-app audio sliders')
 source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")

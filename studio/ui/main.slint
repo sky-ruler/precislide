@@ -83,13 +83,14 @@ export component PrecislideStudio inherits Window {
     in-out property <int> active_tab: 0;      // 0=Gestures, 1=Per-App, 2=Touch Test, 3=System & Calibration
     in-out property <int> finger_filter: 0;   // 0=All, 1=1F & Edges, 2..5=2F..5F
     in-out property <string> active_starter_preset: "essentials";
+    in-out property <bool> gnome_overlap_warning: false;
     in-out property <string> app_filter_text: "";
     in-out property <bool> calibration_expanded: false;
     in-out property <bool> recording_shortcut: false;
     in-out property <bool> confirm_uninstall_open: false;
 
     // Live daemon & update telemetry
-    in-out property <string> app_version: "0.8.0";
+    in-out property <string> app_version: "0.9.0";
     in-out property <bool> daemon_connected: false;
     in-out property <string> daemon_version: "offline";
     in-out property <string> daemon_mode: "auto";
@@ -392,6 +393,12 @@ export component PrecislideStudio inherits Window {
                                     }
                                     PillButton {
                                         compact: true;
+                                        label: "GNOME Safe";
+                                        selected: root.active_starter_preset == "gnome";
+                                        clicked => { root.active_starter_preset = "gnome"; root.apply_starter_preset("gnome"); }
+                                    }
+                                    PillButton {
+                                        compact: true;
                                         label: "Minimal";
                                         selected: root.active_starter_preset == "minimal";
                                         clicked => { root.active_starter_preset = "minimal"; root.apply_starter_preset("minimal"); }
@@ -408,6 +415,26 @@ export component PrecislideStudio inherits Window {
                                         label: "Edge Gestures";
                                         checked <=> root.allow_edge_gestures;
                                         toggled => { root.global_setting_changed(); }
+                                    }
+                                }
+                            }
+
+                            if root.gnome_overlap_warning: HorizontalLayout {
+                                spacing: 8px;
+                                alignment: space-between;
+                                Text {
+                                    text: "GNOME handles 3-finger swipes natively (Workspaces/Overview). Use GNOME Safe preset to avoid double triggers.";
+                                    color: Theme.amber;
+                                    font-size: 11px;
+                                    vertical-alignment: center;
+                                }
+                                PillButton {
+                                    compact: true;
+                                    selected: true;
+                                    label: "Switch to GNOME Safe";
+                                    clicked => {
+                                        root.active_starter_preset = "gnome";
+                                        root.apply_starter_preset("gnome");
                                     }
                                 }
                             }

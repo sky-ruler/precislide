@@ -92,6 +92,17 @@ void ps_dbus_shutdown(void);
 int ps_dbus_name_has_owner(DBusConnection *conn, const char *service);
 int ps_dbus_is_available(DBusConnection *conn, const char *service);
 DBusMessage *ps_osd_swayosd_build_msg(const char *icon, const char *label, int pct);
+
+typedef struct {
+    dbus_uint32_t serial;
+    char connector[64];
+    dbus_int32_t min_val;
+    dbus_int32_t max_val;
+    dbus_int32_t value;
+} PsMutterBacklightState;
+
+int ps_gnome_parse_mutter_backlight(DBusMessage *reply, PsMutterBacklightState *out);
+DBusMessage *ps_gnome_mutter_set_msg(dbus_uint32_t serial, const char *connector, dbus_int32_t val);
 #endif
 
 #endif

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=precislide Daemon
+Comment=Start enabled precislide daemon on desktops without systemd graphical-session.target
+Exec=@BINDIR@/precislide autostart-ensure
+NoDisplay=true
+Terminal=false
+X-GNOME-Autostart-enabled=true

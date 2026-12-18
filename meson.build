@@ -1,5 +1,5 @@
 project('precislide', 'c',
-  version: '0.8.0',
+  version: '0.9.0',
   license: 'MIT',
   default_options: [
     'c_std=c11',
@@ -20,7 +20,7 @@ pulse_dep = dependency('libpulse', required: get_option('pulse'))
 alsa_dep = dependency('alsa', required: get_option('alsa'))
 udev_dep = dependency('libudev', required: get_option('udev'))
 evdev_dep = dependency('libevdev', required: get_option('evdev'))
-ddc_dep = dependency('ddcutil', required: get_option('ddcutil'))
+ddc_opt = get_option('ddcutil')
 
 deps = [m_dep, threads_dep]
 backend_c_args = []
@@ -48,9 +48,8 @@ if evdev_dep.found()
   backend_c_args += '-DPRECISLIDE_HAVE_EVDEV=1'
   deps += evdev_dep
 endif
-if ddc_dep.found()
+if not ddc_opt.disabled()
   backend_c_args += '-DPRECISLIDE_HAVE_DDCUTIL=1'
-  deps += ddc_dep
 endif
 
 inc = include_directories('include')
@@ -163,8 +162,16 @@ configure_file(
   install_dir: join_paths(get_option('prefix'), 'lib/systemd/user')
 )
 
+configure_file(
+  input: 'packaging/xdg/precislide-daemon.desktop',
+  output: 'precislide-daemon.desktop',
+  configuration: svc_conf,
+  install: true,
+  install_dir: join_paths(get_option('sysconfdir'), 'xdg/autostart')
+)
+
 if get_option('udev_rules')
-  install_data('packaging/udev/90-precislide.rules',
+  install_data('packaging/udev/60-precislide.rules',
     install_dir: join_paths(get_option('prefix'), 'lib/udev/rules.d')
   )
 endif
@@ -177,7 +184,7 @@ if get_option('tests')
   test_replay = executable('test_replay', files('tests/test_replay.c', 'src/input/evdev_input.c', 'src/gesture/matcher.c', 'src/gesture/classifier.c', 'src/config/config.c', 'src/core/curve.c', 'src/core/filter.c', 'src/core/log.c', 'src/actions/uinput_device.c', 'src/ipc/ipc.c', 'src/backends/osd/osd_wob.c'), include_directories: inc, dependencies: [m_dep])
   osd_dbus_c_args = dbus_dep.found() ? ['-DPRECISLIDE_HAVE_DBUS=1'] : []
   osd_dbus_deps = dbus_dep.found() ? [m_dep, dbus_dep] : [m_dep]
-  test_osd_dbus = executable('test_osd_dbus', files('tests/test_osd_dbus.c', 'src/backends/osd/osd_swayosd.c', 'src/backends/dbus_common.c', 'src/core/log.c'), include_directories: inc, c_args: osd_dbus_c_args, dependencies: osd_dbus_deps)
+  test_osd_dbus = executable('test_osd_dbus', files('tests/test_osd_dbus.c', 'src/backends/osd/osd_swayosd.c', 'src/backends/bright/bright_gnome.c', 'src/backends/dbus_common.c', 'src/core/log.c'), include_directories: inc, c_args: osd_dbus_c_args, dependencies: osd_dbus_deps)
   fuzz_config_test = executable('fuzz_config_test', files('tests/fuzz/fuzz_driver.c', 'tests/fuzz/fuzz_config.c', 'src/config/config.c', 'src/core/curve.c', 'src/core/log.c', 'src/actions/uinput_device.c'), include_directories: inc, dependencies: [m_dep])
   fuzz_evdev_test = executable('fuzz_evdev_test', files('tests/fuzz/fuzz_driver.c', 'tests/fuzz/fuzz_evdev.c', 'src/input/evdev_input.c', 'src/gesture/matcher.c', 'src/gesture/classifier.c', 'src/config/config.c', 'src/core/curve.c', 'src/core/filter.c', 'src/core/log.c', 'src/actions/uinput_device.c', 'src/ipc/ipc.c'), include_directories: inc, dependencies: [m_dep])
   fuzz_ipc_test = executable('fuzz_ipc_test', files('tests/fuzz/fuzz_driver.c', 'tests/fuzz/fuzz_ipc.c', 'src/ipc/ipc.c', 'src/core/log.c'), include_directories: inc, dependencies: [m_dep])

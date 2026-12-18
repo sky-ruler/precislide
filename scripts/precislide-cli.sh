@@ -44,6 +44,19 @@ case "${1:-}" in
     version|-v|--version)
         exec "${BINDIR}/precislided" --version
         ;;
+    autostart-ensure)
+        if command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
+            if systemctl --user is-enabled --quiet precislided.service 2>/dev/null &&
+               ! systemctl --user is-active --quiet precislided.service 2>/dev/null; then
+                exec systemctl --user start --no-block precislided.service
+            fi
+        elif [[ -x "${BINDIR}/precislided" ]] && [[ -f "${XDG_STATE_HOME:-$HOME/.local/state}/precislide/installed.flag" ]]; then
+            if ! "${BINDIR}/precislide-ctl" ping >/dev/null 2>&1; then
+                exec "${BINDIR}/precislided"
+            fi
+        fi
+        exit 0
+        ;;
     -h|--help|help)
         cat <<'EOF'
 precislide — Universal Precision Touchpad Engine & Studio

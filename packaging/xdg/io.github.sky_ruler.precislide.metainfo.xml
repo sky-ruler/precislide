@@ -32,6 +32,11 @@
   </provides>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.9.0" date="2026-12-18">
+      <description>
+        <p>Hardened Debian/Ubuntu packaging and multi-distro compatibility: fixed .deb root directory permissions and shared-library dependencies, moved release builds to glibc 2.35 (Ubuntu 22.04+), replaced hard-linked libddcutil with runtime dlopen(), renumbered udev rules to 60-precislide.rules before 73-seat-late.rules, added automatic software rendering fallback and Wayland app_id in Studio, added GNOME 49/50+ Mutter.DisplayConfig brightness, fixed WORKER_JOB_INIT_DDC reload UAF, hardened X11 focus handling, added XDG autostart fallback, and added a GNOME Safe starter preset.</p>
+      </description>
+    </release>
     <release version="0.8.0" date="2026-12-18">
       <description>
         <p>Added native SwayOSD D-Bus progress bar backend and Studio OSD backend selector, hardened config and IPC parsers against overflow/NaN/prefix ambiguity, and shipped continuous libFuzzer + ASan/UBSan targets and regression corpus across config, evdev, and IPC.</p>

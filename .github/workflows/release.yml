@@ -11,39 +11,71 @@ permissions:
 jobs:
   build-ubuntu-deb-studio:
     runs-on: ubuntu-latest
+    container:
+      # Build on Ubuntu 22.04 (glibc 2.35) so release binaries run across 22.04, 24.04, 26.04, Debian 12+, Mint & Pop!_OS
+      image: ubuntu:22.04
     steps:
       - uses: actions/checkout@v7
+      - name: Install base & build dependencies (glibc 2.35 baseline)
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y curl ca-certificates git build-essential pkg-config dpkg-dev binutils file libdbus-1-dev libpipewire-0.3-dev libpulse-dev libasound2-dev libudev-dev libevdev-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libfontconfig1-dev libfreetype6-dev libgl-dev libegl-dev libx11-dev libxcb-shape0-dev libxcb-xfixes0-dev
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: studio
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libdbus-1-dev libpipewire-0.3-dev libpulse-dev libasound2-dev libudev-dev libevdev-dev libddcutil-dev libwayland-dev libxkbcommon-dev libfontconfig1-dev libfreetype6-dev libgl-dev libegl-dev libx11-dev libxcb-shape0-dev libxcb-xfixes0-dev pkg-config dpkg-dev
-      - name: Build daemon, Studio & .deb package
+      - name: Build daemon, Studio & .deb package + verify ABI
         env:
           RUSTFLAGS: "-D warnings"
         run: |
           make all studio
           bash scripts/package-deb.sh
           cp studio/target/release/precislide-studio dist/precislide-studio-linux-x86_64
+          chmod 0755 dist/precislide-studio-linux-x86_64
           tar -czf dist/precislide-linux-x86_64.tar.gz -C build precislided precislide-ctl
+          for bin in build/precislided build/precislide-ctl dist/precislide-studio-linux-x86_64; do
+            echo "=== ABI check: $bin ==="
+            if nm -D "$bin" | grep -E 'GLIBC_2\.(3[6-9]|4[0-9]|99)'; then
+              echo "ERROR: $bin exceeds GLIBC_2.35 baseline!"
+              exit 1
+            fi
+          done
+          if readelf -d build/precislided | grep -q 'libddcutil'; then
+            echo "ERROR: precislided must not hard-link libddcutil!"
+            exit 1
+          fi
+          dpkg-deb --fsys-tarfile dist/*.deb | tar -tvf - | head -n 5
+          dpkg-deb --fsys-tarfile dist/*.deb | tar -tvf - | head -n 1 | grep -q '^drwxr-xr-x '
       - uses: actions/upload-artifact@v6
         with:
           name: release-deb-and-binaries
           path: dist/*
 
   build-fedora-rpm:
+    needs: build-ubuntu-deb-studio
     runs-on: ubuntu-latest
     container:
       image: quay.io/fedora/fedora:latest
     steps:
       - uses: actions/checkout@v7
+      - name: Download glibc-2.35 compatible precislide-studio binary
+        uses: actions/download-artifact@v6
+        with:
+          name: release-deb-and-binaries
+          path: dist
+          pattern: precislide-studio-linux-x86_64
       - name: Install RPM build dependencies
-        run: dnf install -y gcc make pkgconf-pkg-config rpm-build dbus-devel pipewire-devel pulseaudio-libs-devel alsa-lib-devel systemd-devel libevdev-devel libddcutil-devel
-      - name: Build .rpm package
-        run: bash scripts/package-rpm.sh
+        run: |
+          dnf install -y gcc make pkgconf-pkg-config rpm-build dbus-devel pipewire-devel pulseaudio-libs-devel alsa-lib-devel systemd-devel libevdev-devel
+          mkdir -p studio/target/release
+          cp dist/precislide-studio-linux-x86_64 studio/target/release/precislide-studio
+          chmod 0755 studio/target/release/precislide-studio
+      - name: Build .rpm package (with daemon + Studio)
+        run: |
+          bash scripts/package-rpm.sh
+          rpm -qlp dist/*.rpm | grep -q '/usr/bin/precislide-studio'
       - uses: actions/upload-artifact@v6
         with:
           name: release-rpm
