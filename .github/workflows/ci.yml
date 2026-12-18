@@ -54,16 +54,15 @@ jobs:
             set -e
             D=$(mktemp -d)
             trap "rm -rf $D" EXIT
-            cat > "$D/cfg.toml" <<EOF
-mode = "standalone"
-device = "/dev/null"
-socket_path = "$D/ps.sock"
-lock_path = "$D/ps.lock"
-[backends]
-audio = "none"
-bright = "none"
-osd = "none"
-EOF
+            printf "%s\n" \
+              "mode = \"standalone\"" \
+              "device = \"/dev/null\"" \
+              "socket_path = \"$D/ps.sock\"" \
+              "lock_path = \"$D/ps.lock\"" \
+              "[backends]" \
+              "audio = \"none\"" \
+              "bright = \"none\"" \
+              "osd = \"none\"" > "$D/cfg.toml"
             ./build/precislided -c "$D/cfg.toml" >/dev/null 2>&1 &
             PID=$!
             sleep 0.3
