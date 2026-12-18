@@ -143,7 +143,7 @@ jobs:
           shellcheck -S warning scripts/*.sh tests/test_everyday_user.sh
           desktop-file-validate packaging/xdg/precislide-studio.desktop
           appstreamcli validate --no-net --strict packaging/xdg/io.github.sky_ruler.precislide.metainfo.xml
-          lintian --no-tag-display-limit dist/*.deb
+          lintian --tag-display-limit 0 dist/*.deb
           dpkg-deb --info dist/*.deb
           dpkg-deb --contents dist/*.deb
       - name: Verify Meson build, install staging, and tests

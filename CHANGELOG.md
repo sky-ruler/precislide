@@ -10,6 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Planned (`v1.0`)
 - Tagged `v1.0.0` stable release once multi-distro packaging & fuzz corpus stabilize across releases
 
+## [0.9.1] - 2026-12-18
+
+### Fixed
+- **Debian Packaging & `lintian` Policy (`scripts/package-deb.sh`, `.github/workflows/ci.yml`)**: Included compressed `/usr/share/doc/precislide/changelog.gz` & `CHANGELOG.md.gz`, added manpage symlinks for `precislide-ctl`/`precislide-setup`/`precislide-studio`, removed empty `prerm`, and updated `lintian --tag-display-limit 0` in CI.
+
 ## [0.9.0] - 2026-12-18
 
 ### Fixed & Improved (Ubuntu / Multi-Distro Production Hardening)

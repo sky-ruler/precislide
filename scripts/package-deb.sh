@@ -28,10 +28,27 @@ if [[ -x "${ROOT}/studio/target/release/precislide-studio" ]]; then
     HAVE_STUDIO=1
 fi
 
-# Debian policy / lintian compliance: doc copyright, compressed manpages, stripped ELFs
+# Debian policy / lintian compliance: doc copyright, Debian changelog, manpage symlinks, stripped ELFs
 install -d "${STAGE}/usr/share/doc/precislide"
 install -m 0644 "${ROOT}/LICENSE" "${STAGE}/usr/share/doc/precislide/copyright"
+DEB_DATE="$(LC_ALL=C date -R)"
+cat > "${STAGE}/usr/share/doc/precislide/changelog" <<EOF
+precislide (${VERSION}) unstable; urgency=medium
+
+  * Release ${VERSION}. See /usr/share/doc/precislide/CHANGELOG.md.gz for details.
+
+ -- sky-ruler <skyruler3281@gmail.com>  ${DEB_DATE}
+EOF
+gzip -n -9 -f "${STAGE}/usr/share/doc/precislide/changelog"
+install -m 0644 "${ROOT}/CHANGELOG.md" "${STAGE}/usr/share/doc/precislide/CHANGELOG.md"
+gzip -n -9 -f "${STAGE}/usr/share/doc/precislide/CHANGELOG.md"
+chmod 0644 "${STAGE}/usr/share/doc/precislide/changelog.gz" "${STAGE}/usr/share/doc/precislide/CHANGELOG.md.gz"
 find "${STAGE}/usr/share/man" -type f -name '*.[158]' -exec gzip -n -9 -f {} + 2>/dev/null || true
+if [[ -f "${STAGE}/usr/share/man/man1/precislide.1.gz" ]]; then
+    for link_bin in precislide-ctl precislide-setup precislide-studio; do
+        ln -sf precislide.1.gz "${STAGE}/usr/share/man/man1/${link_bin}.1.gz"
+    done
+fi
 if command -v strip >/dev/null 2>&1; then
     for bin in "${STAGE}/usr/bin/precislided" "${STAGE}/usr/bin/precislide-ctl" "${STAGE}/usr/bin/precislide-studio"; do
         [[ -f "$bin" ]] && strip --strip-unneeded "$bin" 2>/dev/null || true
@@ -91,12 +108,6 @@ fi
 exit 0
 EOF
 
-cat > "${STAGE}/DEBIAN/prerm" <<'EOF'
-#!/bin/sh
-set -e
-exit 0
-EOF
-
 cat > "${STAGE}/DEBIAN/postrm" <<'EOF'
 #!/bin/sh
 set -e
@@ -115,7 +126,7 @@ exit 0
 EOF
 
 find "${STAGE}" -type d -exec chmod 0755 {} +
-chmod 0755 "${STAGE}/DEBIAN/postinst" "${STAGE}/DEBIAN/prerm" "${STAGE}/DEBIAN/postrm"
+chmod 0755 "${STAGE}/DEBIAN/postinst" "${STAGE}/DEBIAN/postrm"
 
 PKG_OUT="${OUT_DIR}/precislide_${VERSION}_${DEB_ARCH}.deb"
 dpkg-deb --build --root-owner-group "${STAGE}" "${PKG_OUT}"

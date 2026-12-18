@@ -16,7 +16,7 @@
         in {
           precislide = pkgs.stdenv.mkDerivation {
             pname = "precislide";
-            version = "0.9.0";
+            version = "0.9.1";
             src = ./.;
 
             nativeBuildInputs = [ pkgs.pkg-config ];
